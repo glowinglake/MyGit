@@ -161,3 +161,32 @@ pip-log.txt
 
 # Mac crap
 .DS_Store
+
+
+#############
+## C / C++ & Practice Binaries
+#############
+
+# Extensionless compiled binaries and scratch outputs in practice/
+practice/*
+!practice/*/
+!practice/*.*
+practice/f[1-4].txt
+
+# Root-level compiled test binaries
+/lru_test
+/sheetcell2
+/temp_split_check
+
+# Compiled objects, executables, libraries, and debug symbols
+*.o
+*.out
+*.exe
+*.so
+*.dylib
+*.a
+*.dSYM/
+
+# Python caches
+__pycache__/
+
