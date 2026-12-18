@@ -19,7 +19,8 @@ negatives; `gen_pos_deepseek.py` is the builder for the positives.
   above; download from the linked dataset pages.
 - **BotSim-24** and **fox8-23 / tweet-human-vs-ai-v5** raw data: used for the
   previous v0.5 embedding+logistic scorer only. BotSim-24 was dropped because
-  its redistribution licence was unclear. See `docs/v0.5-research.md`.
+  its redistribution licence was unclear. See
+  [`docs/v0.5-research.md`](../../docs/v0.5-research.md).
 - **Personal evaluation labels** and X timeline exports: not public.
 
 If reusing the negatives, keep the LCCC and Zhihu attribution above. The
