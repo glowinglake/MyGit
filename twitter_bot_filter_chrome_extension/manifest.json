@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "X Reply Bot Filter",
+  "version": "0.6.0",
+  "description": "Marks replies on X that look like LLM bots using a local E5 cross-encoder (grey background). Original posts are not scored.",
+  "permissions": ["storage", "unlimitedStorage", "offscreen"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["src/extract.js", "src/hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://x.com/*", "https://twitter.com/*"],
+      "js": ["src/features.js", "src/content.js"],
+      "css": ["src/content.css"],
+      "run_at": "document_start"
+    }
+  ],
+  "action": { "default_title": "X Reply Bot Filter settings" },
+  "options_page": "options/options.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

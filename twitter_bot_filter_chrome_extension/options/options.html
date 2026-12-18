@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>X Reply Bot Filter</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1>X Reply Bot Filter</h1>
+  <p class="lead">Scores replies on X on your device with a local E5 cross-encoder and marks the ones that look like LLM reply bots with a grey background.</p>
+
+  <section>
+    <h2>Settings</h2>
+    <label class="row"><input type="checkbox" id="enabled"> Filter is on</label>
+    <label class="row">Threshold <input type="range" id="threshold" min="0.3" max="0.95" step="0.01"> <output id="thresholdOut"></output></label>
+    <label class="row">When a reply looks like a bot
+      <select id="mode">
+        <option value="highlight">Grey background (reply stays visible)</option>
+        <option value="dim">Dim it (low contrast, hover to read)</option>
+        <option value="collapse">Collapse it (one line with Show)</option>
+        <option value="remove">Remove it fully</option>
+      </select>
+    </label>
+    <label class="row"><input type="checkbox" id="askRandom"> Ask me about random replies (gives an honest test set)
+      <select id="randomRate">
+        <option value="0.01">1%</option><option value="0.03">3%</option><option value="0.05">5%</option><option value="0.1">10%</option>
+      </select>
+    </label>
+    <p class="note">On x.com every scored reply has a bot-filter button (robot icon and score) next to Like and Share. Click it for the score and the Bot / Not a bot / Unsure buttons. Keys: put the mouse on a reply, then <kbd>Alt</kbd>+<kbd>B</kbd> bot, <kbd>Alt</kbd>+<kbd>N</kbd> not a bot, <kbd>Alt</kbd>+<kbd>U</kbd> unsure. Original posts are not scored.</p>
+  </section>
+
+  <section>
+    <h2>Labels</h2>
+    <p id="labelCounts" class="counts"></p>
+    <p class="note">Labels are kept in this browser (IndexedDB) with no limit. <strong>Uninstalling the extension deletes them.</strong> Export them often. <span id="lastExport"></span></p>
+    <p class="buttons">
+      <button id="export">Export labels (JSONL)</button>
+      <label class="file">Import labels <input type="file" id="import" accept=".jsonl,.json,application/json,text/plain"></label>
+      <span id="ioStatus" class="note"></span>
+    </p>
+    <div class="filters">
+      <select id="fLabel"><option value="">All labels</option><option value="bot">Bot</option><option value="human">Not a bot</option><option value="unsure">Unsure</option></select>
+      <label><input type="checkbox" id="fRandom"> Random-sample only</label>
+      <input type="search" id="fSearch" placeholder="Search text or @account">
+      <button id="refresh">Refresh</button>
+    </div>
+    <table id="labels" class="labels">
+      <thead><tr><th>Labeled</th><th>Label</th><th>Score</th><th>Source</th><th>Account</th><th>Type</th><th>Text</th><th>Parent post</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="pager"><button id="prev">‹ Newer</button> <span id="pageInfo"></span> <button id="next">Older ›</button></p>
+  </section>
+
+  <section>
+    <h2>Scoring model</h2>
+    <p id="modelInfo"></p>
+    <p class="note">The score is the epoch-2 E5 cross-encoder's direct p(bot) probability for the (parent post, reply) pair, truncated to 192 tokens. There is no feature vector or logistic layer after it. Only replies with a parent post are scored.</p>
+  </section>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

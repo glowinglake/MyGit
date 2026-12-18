@@ -1,0 +1,54 @@
+/* Flagged replies: grey background, or dimmed until hovered. */
+article[data-xbf-state="flagged"],
+article[data-xbf-state="shown"] { background-color: rgba(128, 128, 128, .22) !important; }
+article[data-xbf-state="dimmed"] { opacity: 0.35; transition: opacity 0.15s ease; }
+article[data-xbf-state="dimmed"]:hover,
+article[data-xbf-state="dimmed"]:focus-within { opacity: 1; }
+article[data-xbf-state="collapsed"] > :not(.xbf-bar) { display: none !important; }
+/* X's <article> is a flex row. Items that xbf puts first in the article must go
+   above the reply at full width, not next to it. */
+article:has(> .xbf-bar), article:has(> .xbf-act-top) { flex-direction: column !important; }
+article > .xbf-bar, article > .xbf-act-top { flex: 0 0 auto !important; width: 100%; box-sizing: border-box; }
+article[data-xbf-state="removed"] { display: none !important; }
+
+/* Collapse mode: one line in place of the reply. */
+.xbf-bar {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center;
+  padding: 8px 16px; font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: rgb(113, 118, 123); cursor: default;
+}
+.xbf-msg { font-weight: 600; margin-right: auto; }
+
+/* The xbf button in X's action bar. */
+.xbf-act { display: flex; align-items: center; justify-content: flex-end; }
+.xbf-act-top { justify-content: flex-end; padding: 4px 12px 0; }
+.xbf-actbtn {
+  display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 8px;
+  font: 13px/1 -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums;
+  color: rgb(113, 118, 123); background: transparent; border: 0; border-radius: 999px; cursor: pointer;
+}
+.xbf-actbtn svg { width: 18px; height: 18px; fill: currentColor; }
+.xbf-actbtn:hover { color: rgb(29, 155, 240); background: rgba(29, 155, 240, .1); }
+.xbf-actbtn[data-state="flagged"], .xbf-actbtn[data-state="shown"], .xbf-actbtn[data-state="dimmed"] { color: rgb(244, 33, 46); }
+.xbf-actbtn[data-state="ask"] { color: #fff; background: rgb(29, 155, 240); }
+.xbf-actbtn[data-label="human"] { color: rgb(0, 186, 124); }
+
+/* Menu opened by the xbf button. */
+.xbf-menu {
+  position: fixed; z-index: 2147483000; width: 300px; box-sizing: border-box; padding: 12px 14px;
+  font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; color: rgb(15, 20, 25);
+  background: #fff; border-radius: 12px;
+  box-shadow: 0 0 15px rgba(101, 119, 134, .2), 0 0 3px 1px rgba(101, 119, 134, .15);
+}
+.xbf-menu[data-theme="dark"] { color: rgb(231, 233, 234); background: #000; box-shadow: 0 0 15px rgba(255, 255, 255, .2), 0 0 3px 1px rgba(255, 255, 255, .15); }
+.xbf-m-ask { font-weight: 700; color: rgb(29, 155, 240); margin-bottom: 4px; }
+.xbf-m-title { font-weight: 700; font-size: 15px; }
+.xbf-m-line, .xbf-m-why, .xbf-m-hint { color: rgb(113, 118, 123); margin-top: 2px; }
+.xbf-m-hint { font-size: 11px; margin-top: 8px; }
+.xbf-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.xbf-btn {
+  font: inherit; color: rgb(29, 155, 240); background: transparent;
+  border: 1px solid rgba(29, 155, 240, .45); border-radius: 999px; padding: 2px 12px; cursor: pointer;
+}
+.xbf-btn:hover { background: rgba(29, 155, 240, .1); }
+.xbf-btn.xbf-on { color: #fff; background: rgb(29, 155, 240); border-color: rgb(29, 155, 240); }

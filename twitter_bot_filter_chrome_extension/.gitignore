@@ -1,0 +1,35 @@
+# Downloaded model files (run scripts/fetch-model.sh)
+models/e5-cross-encoder-v2-192-epoch2/config.json
+models/e5-cross-encoder-v2-192-epoch2/tokenizer.json
+models/e5-cross-encoder-v2-192-epoch2/tokenizer_config.json
+models/e5-cross-encoder-v2-192-epoch2/onnx/
+
+# The old v0.5 embedding model is not used by v0.6.0
+models/multilingual-e5-small/
+
+# Local Python / test environments
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local research artifacts (not needed to run the extension)
+*.safetensors
+research/checkpoints/**/onnx/
+research/checkpoints/**/tokenizer.json
+research/checkpoints/**/tokenizer_config.json
+research/checkpoints/**/config.json
+
+# Raw third-party datasets stay local; only the compact final pairs are tracked
+research/data/replies*.jsonl
+research/data/botsim.jsonl
+research/data/tweet_v5.jsonl
+research/data/neg_pairs.jsonl
+research/data/pos_pairs.jsonl
+research/data/zh_pairs_2400.jsonl
+research/data/neg_pairs_v2.jsonl
+research/data/pos_pairs_v2.jsonl
+research/data/*.tsv
+research/data/*.gz

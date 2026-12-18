@@ -12,6 +12,7 @@ Personal sandbox repository for coding practice, systems experiments, reinforcem
 | `nn/` | Neural network and PyTorch tutorial notebooks (`nn_tutorial.ipynb`, `torch_learn.ipynb`). |
 | `nba50pt_notif/` | Python script that checks recent NBA box scores for 50+ point performances and sends macOS desktop notifications. |
 | `algorithm/` | Standalone C++ algorithm exercises (`LRU.cc`, `codinglibrary.cpp`, `nqueen.cpp`, `some_sample.cc`, `twentyfour.cpp`, `wordLadder2.cpp`). |
+| [`twitter_bot_filter_chrome_extension/`](twitter_bot_filter_chrome_extension/) | Chrome extension that marks likely LLM-bot replies on X using a local E5 cross-encoder (ONNX/WASM). Replies only; no data leaves the browser. |
 
 ## Quick Usage
 
@@ -33,3 +34,17 @@ cd rl
 python3 mdp_board_pathfinding.py
 python3 mdp_board_pathfinding_q_function.py
 ```
+
+### Twitter Bot Filter Chrome extension (`twitter_bot_filter_chrome_extension/`)
+
+A local Chrome MV3 extension that marks likely LLM-bot replies on X. It needs a
+model download once, then is loaded unpacked with no build step:
+
+```bash
+cd twitter_bot_filter_chrome_extension
+bash scripts/fetch-model.sh
+# chrome://extensions -> Developer mode -> Load unpacked -> select this folder
+```
+
+See [`twitter_bot_filter_chrome_extension/README.md`](twitter_bot_filter_chrome_extension/README.md)
+for setup, model details, evaluation results, and retraining instructions.
