@@ -9,7 +9,7 @@ Usage:
     python nba50pt_notification.py
 
 Schedule via crontab:
-    0 9 * * * /Users/yinyi/tmp/MyGit/nba50pt_notif/nba_venv/bin/python /Users/yinyi/tmp/MyGit/nba50pt_notif/nba50pt_notification.py >> /Users/yinyi/tmp/MyGit/nba50pt_notif/nba50pt.log 2>&1
+    0 9 * * * /path/to/MyGit/nba50pt_notif/nba_venv/bin/python /path/to/MyGit/nba50pt_notif/nba50pt_notification.py >> /path/to/MyGit/nba50pt_notif/nba50pt.log 2>&1
 """
 
 import subprocess

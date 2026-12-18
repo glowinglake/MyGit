@@ -11,7 +11,7 @@ Personal sandbox repository for coding practice, systems experiments, reinforcem
 | `rl/` | Reinforcement learning experiments — MDP gridworld pathfinding, Tic-Tac-Toe, and Gymnasium environments (`CartPole`, `Pendulum`, `Acrobot`, `MountainCar`, `LunarLander`, `CarRacing`) using DQN, PPO, REINFORCE, and SAC. |
 | `nn/` | Neural network and PyTorch tutorial notebooks (`nn_tutorial.ipynb`, `torch_learn.ipynb`). |
 | `nba50pt_notif/` | Python script that checks recent NBA box scores for 50+ point performances and sends macOS desktop notifications. |
-| Root `*.cc` / `*.cpp` | Standalone algorithm exercises (`LRU.cc`, `nqueen.cpp`, `twentyfour.cpp`, `wordLadder2.cpp`, `codinglibrary.cpp`, etc.). |
+| `algorithm/` | Standalone C++ algorithm exercises (`LRU.cc`, `codinglibrary.cpp`, `nqueen.cpp`, `some_sample.cc`, `twentyfour.cpp`, `wordLadder2.cpp`). |
 
 ## Quick Usage
 

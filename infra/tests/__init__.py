@@ -1,2 +1,0 @@
-"""MiniDB test suite."""
-

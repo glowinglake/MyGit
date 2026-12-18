@@ -167,16 +167,21 @@ pip-log.txt
 ## C / C++ & Practice Binaries
 #############
 
-# Extensionless compiled binaries and scratch outputs in practice/
+# Extensionless compiled binaries and scratch outputs in practice/ and algorithm/
 practice/*
 !practice/*/
 !practice/*.*
 practice/f[1-4].txt
 
-# Root-level compiled test binaries
+algorithm/*
+!algorithm/*/
+!algorithm/*.*
+
+# Compiled project / root binaries
 /lru_test
 /sheetcell2
 /temp_split_check
+infra/leveldb-go/benchmark
 
 # Compiled objects, executables, libraries, and debug symbols
 *.o
@@ -189,4 +194,22 @@ practice/f[1-4].txt
 
 # Python caches
 __pycache__/
+
+# Local IDE / agent configs and logs
+.cursor/
+.claude/
+*.local.json
+*.log
+
+# ML checkpoints and recorded videos
+*.pth
+*.pt
+*.mp4
+
+# Runtime database and script state
+*.db
+_tmpdb/
+_mindb_codex_db/
+my_database/
+.last_run_date
 
