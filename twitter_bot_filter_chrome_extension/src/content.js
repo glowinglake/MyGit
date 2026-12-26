@@ -15,6 +15,8 @@
   const domUsers = new Map();
   const ce = new Map();           // reply tweetId -> direct p(bot) from the cross-encoder
   const ceWanted = new Set();
+  const ceInFlight = new Set();
+  const seenAncestors = new Set(); // non-reply ancestor ids above the focal post
   const revealed = new Set();
   const scoreCache = new Map();
   const labelCache = new Map();    // tweetId -> 'bot' | 'human' | 'unsure' | null (none)
@@ -91,34 +93,51 @@
   });
 
   // ---- cross-encoder scores via service worker -> offscreen document ----
+  const CE_BATCH = 4;
   let ceTimer = null;
+  let ceRunning = false;
   function wantCE(id) {
-    if (ce.has(id) || ceWanted.has(id)) return;
+    if (ce.has(id) || ceWanted.has(id) || ceInFlight.has(id)) return;
     if (ceBroken >= 3) {
       if (Date.now() < ceRetryAt) return;
       ceBroken = 0;
     }
     ceWanted.add(id);
-    if (!ceTimer) ceTimer = setTimeout(flushCE, 150);
+    if (!ceTimer && !ceRunning) ceTimer = setTimeout(flushCE, 60);
   }
   async function flushCE() {
     ceTimer = null;
+    if (ceRunning) return;
     if (!isLiveContext()) { mo.disconnect(); return; }
+    // Score currently visible replies first so on-screen badges appear right away.
+    const visible = new Set();
+    const vh = window.innerHeight || 900;
+    for (const a of tweetArticles()) {
+      const id = a.dataset.xbfId || articleId(a);
+      if (!id || !ceWanted.has(id)) continue;
+      const r = a.getBoundingClientRect();
+      if (r.bottom >= -200 && r.top <= vh + 200) visible.add(id);
+    }
+    const ordered = [...ceWanted].sort((a, b) => (visible.has(b) ? 1 : 0) - (visible.has(a) ? 1 : 0));
     const ids = [], posts = [], replies = [];
-    for (const id of ceWanted) {
-      if (ce.has(id) || ids.length >= 8) continue;
+    for (const id of ordered) {
+      if (ce.has(id) || ceInFlight.has(id)) { ceWanted.delete(id); continue; }
+      if (ids.length >= CE_BATCH) break;
       const t = getTweet(id);
       const p = t && F.kindOf(t) === 'reply' ? resolveParent(t) : null;
       if (!p || !p.text) { ceWanted.delete(id); continue; }
+      ceWanted.delete(id);
+      ceInFlight.add(id);
       ids.push(id); posts.push(p.text); replies.push(t.text || '');
     }
-    if (!ids.length) { ceWanted.clear(); return; }
+    if (!ids.length) return;
+    ceRunning = true;
     try {
       const r = await chrome.runtime.sendMessage({ type: 'xbf-cross-score', posts, replies });
       if (!r || r.error || !Array.isArray(r.probs) || r.probs.length !== ids.length) {
         throw new Error((r && r.error) || 'bad cross-encoder response');
       }
-      ids.forEach((id, i) => { ce.set(id, r.probs[i]); ceWanted.delete(id); });
+      ids.forEach((id, i) => { ce.set(id, r.probs[i]); ceInFlight.delete(id); });
       ceBroken = 0;
       ceRetryAt = 0;
       if (ceRetryTimer) { clearTimeout(ceRetryTimer); ceRetryTimer = null; }
@@ -126,7 +145,7 @@
       scheduleScan();
     } catch (e) {
       ceBroken++;
-      ids.forEach((id) => ceWanted.delete(id));
+      ids.forEach((id) => ceInFlight.delete(id));
       console.warn('[xbf] cross-encoder error' + (ceBroken >= 3 ? ' (paused 30s):' : ':'), e && e.message);
       if (ceBroken >= 3) {
         ceRetryAt = Date.now() + 30000;
@@ -139,8 +158,10 @@
           scheduleScan();
         }, ceBroken >= 3 ? 30000 : 1500);
       }
+    } finally {
+      ceRunning = false;
     }
-    if (ceWanted.size && ceBroken < 3) ceTimer = setTimeout(flushCE, 50);
+    if (ceWanted.size && ceBroken < 3 && !ceTimer) ceTimer = setTimeout(flushCE, 10);
   }
 
   // ---- labels (stored by the service worker) ----
@@ -235,6 +256,18 @@
     if (legacy.length) return legacy.map((el) => el.innerText.trim()).filter(Boolean).join('\n');
     const langEls = [...article.querySelectorAll('[lang][dir="auto"]')].filter((el) => el.closest('article') === article && !el.closest('button'));
     if (langEls.length) return langEls.map((el) => el.innerText.trim()).filter(Boolean).join('\n');
+    // Fallback for tweets without a lang attribute (emojis, numbers, links, short text)
+    const dirEls = [...article.querySelectorAll('div[dir="auto"]')].filter((el) => {
+      if (el.closest('article') !== article) return false;
+      if (el.closest('a, button, [role="button"], [role="link"]')) return false;
+      const cls = typeof el.className === 'string' ? el.className : '';
+      if (/\bfont-(?:semibold|bold|medium)\b/.test(cls)) return false;
+      const t = el.innerText.trim();
+      if (!t || /^@[A-Za-z0-9_]+$/.test(t)) return false;
+      return true;
+    });
+    const leafDirEls = dirEls.filter((el) => !dirEls.some((other) => other !== el && el.contains(other)));
+    if (leafDirEls.length) return leafDirEls.map((el) => el.innerText.trim()).filter(Boolean).join('\n');
     return '';
   }
 
@@ -265,31 +298,47 @@
     if (focalIdx < 0) {
       focalIdx = articles.findIndex((a) => !!a.querySelector(`a[href*="/status/${focalId}"]`));
     }
-    if (focalIdx < 0) {
+    if (focalIdx < 0 && !getTweet(focalId)) {
       const h0 = articleHandle(articles[0]);
       if (h0 && h0.toLowerCase() === focalHandle.toLowerCase()) focalIdx = 0;
     }
-    if (focalIdx < 0) return;
 
-    const focalArt = articles[focalIdx];
-    const focalText = articleText(focalArt);
-    const focalAuthorId = 'dom:' + focalHandle.toLowerCase();
     let changed = false;
-    if (focalText && !tweets.has(focalId)) {
-      const prev = domTweets.get(focalId);
-      if (!prev || prev.text !== focalText) {
-        domTweets.set(focalId, {
-          id: focalId, text: focalText, authorId: focalAuthorId,
-          createdAt: null, inReplyToId: null, inReplyToUserId: null, conversationId: focalId,
-        });
-        domUsers.set(focalAuthorId, { id: focalAuthorId, screenName: focalHandle, youFollow: false, verifiedType: null });
-        changed = true;
+    if (focalIdx >= 0) {
+      for (let i = 0; i < focalIdx; i++) {
+        const aid = articleId(articles[i]);
+        if (aid) seenAncestors.add(aid);
       }
+      const focalArt = articles[focalIdx];
+      let focalText = articleText(focalArt);
+      if (!focalText) {
+        const quoteArt = focalArt.querySelector('article');
+        if (quoteArt) focalText = articleText(quoteArt);
+      }
+      const focalAuthorId = 'dom:' + focalHandle.toLowerCase();
+      if (focalText && !tweets.has(focalId)) {
+        const prev = domTweets.get(focalId);
+        if (!prev || prev.text !== focalText) {
+          domTweets.set(focalId, {
+            id: focalId, text: focalText, authorId: focalAuthorId,
+            createdAt: null, inReplyToId: null, inReplyToUserId: null, conversationId: focalId,
+          });
+          domUsers.set(focalAuthorId, { id: focalAuthorId, screenName: focalHandle, youFollow: false, verifiedType: null });
+          changed = true;
+        }
+      }
+    } else if (!getTweet(focalId)) {
+      // Focal post hasn't been seen yet (neither in DOM nor cache).
+      return;
     }
-    for (let i = focalIdx + 1; i < articles.length; i++) {
+
+    // When the user scrolls down and X virtualizes the focal post out of the
+    // DOM (focalIdx < 0), keep scoring mounted replies using the cached focal post.
+    const startIdx = focalIdx >= 0 ? focalIdx + 1 : 0;
+    for (let i = startIdx; i < articles.length; i++) {
       const art = articles[i];
       const id = articleId(art);
-      if (!id || id === focalId || tweets.has(id)) continue;
+      if (!id || id === focalId || seenAncestors.has(id) || tweets.has(id)) continue;
       const text = articleText(art);
       if (!text) continue;
       const handle = articleHandle(art);

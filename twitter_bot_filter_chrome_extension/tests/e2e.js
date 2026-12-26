@@ -245,6 +245,10 @@ function detailCE() {
     check('reset to shipped model restores direct cross-encoder live', await art('2001').getAttribute('data-xbf-sim') === 'cross-encoder');
 
     // Tailwind DOM fallback (no GraphQL, no data-testid="tweet", no <time>)
+    await sw.evaluate(async () => {
+      const s = (await chrome.storage.local.get('settings')).settings || {};
+      await chrome.storage.local.set({ settings: Object.assign({}, s, { askRandom: false, randomRate: 0.03 }) });
+    });
     const tw = await ctx.newPage();
     await tw.goto('https://x.com/Tz_2022/status/9000');
     await tw.waitForSelector('article[data-xbf-id="9001"][data-xbf-state="flagged"]', { timeout: 60000 });
@@ -255,6 +259,26 @@ function detailCE() {
     check('Tailwind DOM fallback flags bot, spares human, exempts OP self-reply',
       Number(tw9001) > 0.7 && tw9002State === null && Number(tw9002Score) < 0.5 && !tw9003Score,
       `9001=${tw9001} 9002=${tw9002Score} 9003=${tw9003Score}`);
+
+    // Virtual scroll + missing [lang] fallback: remove focal article from DOM,
+    // then mount a new reply with no lang attribute — must still score & flag.
+    await tw.evaluate((botText) => {
+      const first = document.querySelector('article');
+      if (first) first.remove();
+      const art = document.createElement('article');
+      art.className = 'flex flex-col gap-1';
+      art.innerHTML =
+        '<a href="/late_bot">@late_bot</a>' +
+        '<a href="/late_bot/status/9004">5m</a>' +
+        '<div dir="auto" class="text-body font-semibold">Late Bot</div>' +
+        '<div dir="auto" class="text-body font-normal"></div>' +
+        '<div role="group"><button>Reply</button><button>Like</button></div>';
+      art.querySelector('.font-normal').textContent = botText;
+      document.body.append(art);
+    }, B1);
+    await tw.waitForSelector('article[data-xbf-id="9004"][data-xbf-state="flagged"]', { timeout: 30000 });
+    const tw9004 = await tw.locator('article[data-xbf-id="9004"]').getAttribute('data-xbf-score');
+    check('virtual-scrolled reply without lang attribute still scores & flags', Number(tw9004) > 0.7, `9004=${tw9004}`);
 
     const errs = logs.filter((t) => /\[xbf\]|error/i.test(t));
     check('no extension errors in page console', errs.length === 0, errs.join(' | '));

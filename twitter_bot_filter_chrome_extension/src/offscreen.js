@@ -76,16 +76,26 @@ async function scorePairs(posts, replies) {
     return_tensor: false,
   });
   const ids = raw.input_ids.map((row) => truncatePair(row, tokenizer.sep_token_id, MAX_LENGTH));
-  const flatIds = [];
-  const flatMask = [];
-  for (const row of ids) {
-    for (let i = 0; i < MAX_LENGTH; i++) {
-      flatIds.push(i < row.length ? row[i] : tokenizer.pad_token_id);
-      flatMask.push(i < row.length ? 1 : 0);
+  // Dynamic padding to the longest item in this batch (<= MAX_LENGTH) avoids
+  // running attention over unused pad tokens while keeping logits identical.
+  const seqLen = Math.max(1, ...ids.map((row) => row.length));
+  const padId = BigInt(tokenizer.pad_token_id);
+  const flatIds = new BigInt64Array(ids.length * seqLen);
+  const flatMask = new BigInt64Array(ids.length * seqLen);
+  for (let b = 0; b < ids.length; b++) {
+    const row = ids[b];
+    const base = b * seqLen;
+    for (let i = 0; i < seqLen; i++) {
+      if (i < row.length) {
+        flatIds[base + i] = BigInt(row[i]);
+        flatMask[base + i] = 1n;
+      } else {
+        flatIds[base + i] = padId;
+      }
     }
   }
-  const inputIds = new Tensor('int64', BigInt64Array.from(flatIds.map(BigInt)), [ids.length, MAX_LENGTH]);
-  const attentionMask = new Tensor('int64', BigInt64Array.from(flatMask.map(BigInt)), [ids.length, MAX_LENGTH]);
+  const inputIds = new Tensor('int64', flatIds, [ids.length, seqLen]);
+  const attentionMask = new Tensor('int64', flatMask, [ids.length, seqLen]);
   const out = await model({ input_ids: inputIds, attention_mask: attentionMask });
   const rows = out.logits.tolist();
   return rows.map((row) => {
