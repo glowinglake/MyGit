@@ -176,3 +176,50 @@ test('original posts: scored with post weights, parent features 0, own posts and
   const h = F.computeFeatures(human, null, U.get('300'), { now: fx.NOW, textModel: 0.1 });
   assert.ok(F.score(h.features, F.DEFAULT_POST_WEIGHTS).p < 0.2, String(F.score(h.features, F.DEFAULT_POST_WEIGHTS).p));
 });
+
+test('calibrator: identity prior matches raw CE prob, fit calibrates, 5-fold CV evaluates cleanly', () => {
+  const C = require('../src/calibrator.js');
+  const { T, U } = load();
+  const priorCal = { model: C.CE_MODEL, weights: C.defaultWeights() };
+  assert.equal(C.isValid(priorCal), true);
+  assert.equal(C.isValid({ model: 'other-model', weights: C.defaultWeights() }), false);
+  for (const p of [0.12, 0.5, 0.749, 0.91]) {
+    const out = C.apply(p, T.get('1001'), T.get('1000'), U.get('200'), priorCal, { now: fx.NOW });
+    assert.ok(Math.abs(out - p) < 1e-4, `prior mismatch: ${p} vs ${out}`);
+  }
+  const records = [];
+  const ceById = new Map();
+  for (let i = 0; i < 30; i++) {
+    const bot = i % 2 === 1;
+    const id = String(5000 + i);
+    records.push({
+      tweetId: id,
+      label: bot ? 'bot' : 'human',
+      kind: 'reply',
+      sampled: i < 20 ? 1 : 0,
+      authorId: 'a' + i,
+      firstLabeledAt: fx.NOW,
+      reply: {
+        id, inReplyToId: '1000', createdAt: fx.NOW - (bot ? 59000 : 1000),
+        text: bot
+          ? 'Absolutely spot on! This truly highlights a game-changer for developer workflows in today\'s landscape.'
+          : 'nah we tried this last week and it broke prod lol',
+      },
+      parent: { id: '1000', createdAt: fx.NOW - 60000, text: 'Small open models are getting good for developer workflows.' },
+      author: { id: 'a' + i, createdAt: fx.NOW - (bot ? 10 : 1000) * fx.day, followers: bot ? 5 : 500, following: 200, defaultImage: bot },
+    });
+    // Intentionally under-confident raw CE scores shifted down so calibration must adjust bias + aux features
+    ceById.set(id, bot ? 0.42 : 0.25);
+  }
+  const samples = C.buildSamples(records, ceById);
+  assert.equal(samples.length, 30);
+  const ev = C.evaluate(samples, null, 0.5);
+  assert.equal(ev.counts.bots, 15);
+  assert.equal(ev.counts.humans, 15);
+  assert.ok(ev.retrained.auc > 0.95, JSON.stringify(ev.retrained));
+  assert.ok(ev.retrained.recall > ev.current.recall, JSON.stringify({ cur: ev.current, ret: ev.retrained }));
+  assert.ok(ev.randomRetrained && ev.randomRetrained.n === 20);
+  const w = C.fit(samples);
+  assert.ok(w.ce_logit >= 0.2, JSON.stringify(w));
+  assert.ok(w.bias > 0, JSON.stringify(w));
+});

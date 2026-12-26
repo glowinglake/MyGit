@@ -146,7 +146,7 @@ export async function list(opts) {
     src = st.index('label_time');
     range = IDBKeyRange.bound([opts.label, -Infinity], [opts.label, Infinity]);
   } else src = st.index('labeledAt');
-  const filtering = !!search || !!opts.sampledOnly;
+  const filtering = !!search || !!opts.sampledOnly || !!opts.kind;
   if (!filtering) total = await req(src.count(range || undefined));
   const rows = [];
   let skipped = 0, hasMore = false;
@@ -159,8 +159,9 @@ export async function list(opts) {
       if (!c) return resolve();
       if (!filtering && !advanced && offset) { advanced = true; c.advance(offset); return; }
       const r = c.value;
-      const ok = (!opts.sampledOnly || r.sampled === 1) && (!search ||
-        [(r.reply && r.reply.text), (r.parent && r.parent.text), (r.author && r.author.screenName)]
+      const kind = r.kind === 'post' ? 'post' : 'reply';
+      const ok = (!opts.sampledOnly || r.sampled === 1) && (!opts.kind || kind === opts.kind) && (!search ||
+        [(r.reply && r.reply.text), (r.parent && r.parent.text), (r.author && r.author.screenName), r.tweetId]
           .some((s) => s && String(s).toLowerCase().includes(search)));
       if (ok) {
         if (filtering && skipped < offset) skipped++;

@@ -40,9 +40,10 @@
       <span id="ioStatus" class="note"></span>
     </p>
     <div class="filters">
-      <select id="fLabel"><option value="">All labels</option><option value="bot">Bot</option><option value="human">Not a bot</option><option value="unsure">Unsure</option></select>
+      <select id="fLabel" aria-label="Filter by label"><option value="">All labels</option><option value="bot">Bot</option><option value="human">Not a bot</option><option value="unsure">Unsure</option></select>
+      <select id="fKind" aria-label="Filter by type"><option value="">All types</option><option value="reply">Replies</option><option value="post">Posts</option></select>
       <label><input type="checkbox" id="fRandom"> Random-sample only</label>
-      <input type="search" id="fSearch" placeholder="Search text or @account">
+      <input type="search" id="fSearch" placeholder="Search text, @account, or tweet ID">
       <button id="refresh">Refresh</button>
     </div>
     <table id="labels" class="labels">
@@ -55,9 +56,42 @@
   <section>
     <h2>Scoring model</h2>
     <p id="modelInfo"></p>
-    <p class="note">The score is the epoch-2 E5 cross-encoder's direct p(bot) probability for the (parent post, reply) pair, truncated to 192 tokens. There is no feature vector or logistic layer after it. Only replies with a parent post are scored.</p>
+    <p class="note">Base model: epoch-2 E5 cross-encoder on the (parent post, reply) pair (192 tokens). Retraining fits a regularized calibrator on top of the cross-encoder log-odds plus 9 lightweight reply/account signals using your labeled replies with parent posts, evaluated with 5-fold account-grouped cross-validation before applying.</p>
+    <p class="buttons">
+      <button id="retrain" class="primary" type="button" disabled>Retrain on my labels</button>
+      <button id="resetModel" type="button" hidden>Reset to shipped model</button>
+      <span id="retrainStatus" class="note"></span>
+    </p>
+    <div id="retrainResult" hidden>
+      <table id="evalTable" class="eval"></table>
+      <p id="evalNote" class="note"></p>
+      <p class="buttons">
+        <button id="apply" class="primary" type="button">Use the retrained model</button>
+        <button id="discard" type="button">Discard</button>
+      </p>
+    </div>
   </section>
 </main>
+
+<dialog id="inspectDialog" aria-labelledby="inspectTitle">
+  <div class="inspect-head">
+    <h3 id="inspectTitle">Label details</h3>
+    <button id="inspectClose" type="button">Close</button>
+  </div>
+  <p id="inspectMeta" class="note"></p>
+  <div id="inspectBody"></div>
+  <details class="inspect-raw">
+    <summary>Raw JSON record</summary>
+    <pre id="inspectJson" class="inspect-pre"></pre>
+  </details>
+  <p class="buttons">
+    <button id="inspectCopy" type="button">Copy JSON</button>
+    <span id="inspectCopyStatus" class="note"></span>
+  </p>
+</dialog>
+
+<script src="../src/features.js"></script>
+<script src="../src/calibrator.js"></script>
 <script type="module" src="options.js"></script>
 </body>
 </html>

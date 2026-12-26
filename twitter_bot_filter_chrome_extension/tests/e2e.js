@@ -40,6 +40,35 @@ x.onload = () => { const ts=[]; walk(x.response, ts); const tl=document.getEleme
 x.send();
 </script></body></html>`;
 
+const TAILWIND_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>mock tailwind x</title>
+<style>body{font:15px system-ui;max-width:600px;margin:auto;background:#000;color:#e7e9ea}</style></head>
+<body>
+  <article class="flex flex-col gap-1">
+    <a href="/Tz_2022">@Tz_2022</a>
+    <a href="/Tz_2022/status/9000/photo/1">img</a>
+    <div lang="zh" dir="auto">${P1}</div>
+    <div role="group"><button>Reply</button><button>Like</button></div>
+  </article>
+  <article class="flex flex-col gap-1">
+    <a href="/bot_tw">@bot_tw</a>
+    <a href="/bot_tw/status/9001">2h</a>
+    <div lang="zh" dir="auto">${B1}</div>
+    <div role="group"><button>Reply</button><button>Like</button></div>
+  </article>
+  <article class="flex flex-col gap-1">
+    <a href="/human_tw">@human_tw</a>
+    <a href="/human_tw/status/9002">1h</a>
+    <div lang="zh" dir="auto">${H1}</div>
+    <div role="group"><button>Reply</button><button>Like</button></div>
+  </article>
+  <article class="flex flex-col gap-1">
+    <a href="/Tz_2022">@Tz_2022</a>
+    <a href="/Tz_2022/status/9003">30m</a>
+    <div lang="zh" dir="auto">${B1}</div>
+    <div role="group"><button>Reply</button><button>Like</button></div>
+  </article>
+</body></html>`;
+
 function detailCE() {
   const op = fx.user('100', { handle: 'researcher', created: fx.NOW - 3000 * fx.day, followers: 52000, following: 800, statuses: 9000, bio: 'ML research' });
   const bot = fx.user('200', { handle: 'growth_mindset84521', created: fx.NOW - 20 * fx.day, followers: 41, following: 1900, statuses: 6200, blue: true, defaultImage: true, newShape: true });
@@ -81,6 +110,7 @@ function detailCE() {
     await ctx.route('https://x.com/**', (route) => {
       const u = route.request().url();
       if (u.includes('/graphql/')) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(detailCE()) });
+      if (u.includes('/Tz_2022/status/9000')) return route.fulfill({ contentType: 'text/html', body: TAILWIND_PAGE });
       return route.fulfill({ contentType: 'text/html', body: PAGE });
     });
     const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker', { timeout: 15000 });
@@ -144,12 +174,20 @@ function detailCE() {
     await opt.goto(`chrome-extension://${extId}/options/options.html`);
     await opt.waitForFunction(() => /labels:/.test(document.getElementById('labelCounts').textContent));
     check('settings page counts labels from IndexedDB', /^2 labels: 1 bot · 1 not a bot/.test(await opt.textContent('#labelCounts')), await opt.textContent('#labelCounts'));
-    check('options page is cross-encoder-only (no retrain or weight controls)', (await opt.locator('#retrain').count()) === 0 && (await opt.locator('#weights').count()) === 0 && /epoch 2/.test(await opt.textContent('#modelInfo')));
+    check('retrain button present and disabled with <10 per class', (await opt.locator('#retrain').count()) === 1 && (await opt.locator('#retrain').isDisabled()) && /epoch 2/.test(await opt.textContent('#modelInfo')));
 
-    // label 2201 using a random check
+    // label record + inspect dialog
     const rec = await opt.evaluate(async () => (await import('../src/labelstore.js')).getRecord('2001'));
     check('label record stores CE context, not 16 features', rec && rec.context && rec.context.score > 0.7 && rec.context.scorer === 'e5-cross-encoder' && rec.context.model === 'e5-cross-encoder-v2-192-epoch2' && !('features' in rec.context),
       rec && JSON.stringify(rec.context));
+    await opt.locator('#labels tbody tr[data-id="2001"] button:has-text("View")').click();
+    await opt.waitForSelector('#inspectDialog[open]');
+    const inspTxt = await opt.textContent('#inspectDialog');
+    const inspJson = await opt.textContent('#inspectJson');
+    check('inspect dialog shows full parent, reply, history, and JSON',
+      inspTxt.includes(P1) && inspTxt.includes(B1) && JSON.parse(inspJson).tweetId === '2001');
+    await opt.click('#inspectClose');
+    check('inspect dialog closes cleanly', (await opt.locator('#inspectDialog[open]').count()) === 0);
 
     await sw.evaluate(async () => {
       const s = (await chrome.storage.local.get('settings')).settings || {};
@@ -165,6 +203,58 @@ function detailCE() {
     await opt.click('#refresh');
     await opt.waitForTimeout(300);
     check('label viewer shows three rows', (await opt.locator('#labels tbody tr').count()) === 3);
+
+    // Retrain flow: seed 24 labeled replies (12 bot, 12 human, mix of cached rawScore & uncached)
+    const nowTs = Date.now();
+    const lines = [JSON.stringify({ xbf_export: 1, schema: 1, count: 24 })];
+    for (let i = 0; i < 24; i++) {
+      const bot = i % 2 === 1;
+      const id = String(8000 + i);
+      const cached = i < 20;
+      lines.push(JSON.stringify({
+        tweetId: id,
+        history: [{ label: bot ? 'bot' : 'human', ts: nowTs - (24 - i) * 1000, source: 'bar' }],
+        kind: 'reply',
+        reply: { id, inReplyToId: '2000', text: bot ? B1 : H1, createdAt: nowTs - 10000 },
+        parent: { id: '2000', text: P1, createdAt: nowTs - (bot ? 30000 : 1200000) },
+        author: { id: 'auth_' + i, screenName: 'user_' + i, createdAt: nowTs - (bot ? 15 : 900) * 86400000, followers: bot ? 12 : 800, following: 300, defaultImage: bot },
+        context: cached ? { model: 'e5-cross-encoder-v2-192-epoch2', scorer: 'e5-cross-encoder', rawScore: bot ? 0.75 : 0.36, score: bot ? 0.75 : 0.36, calibrated: false } : {},
+      }));
+    }
+    await opt.setInputFiles('#import', { name: 'seed.jsonl', mimeType: 'application/x-ndjson', buffer: Buffer.from(lines.join('\n') + '\n') });
+    await opt.waitForFunction(() => !document.getElementById('retrain').disabled, { timeout: 10000 });
+    check('retrain button enables once >=10 bot and >=10 human replies exist', !(await opt.locator('#retrain').isDisabled()));
+    await opt.click('#retrain');
+    await opt.waitForFunction(() => !document.getElementById('retrainResult').hidden, { timeout: 120000 });
+    const evalTxt = await opt.textContent('#evalTable');
+    check('retrain displays 5-fold CV comparison table', /ROC-AUC/.test(evalTxt) && /Retrained \(5-fold CV\)/.test(evalTxt), evalTxt.slice(0, 120));
+    await opt.click('#apply');
+    await opt.waitForFunction(() => /Retrained calibrator/.test(document.getElementById('modelInfo').textContent));
+    check('applying retrained model updates settings info and shows Reset button', !(await opt.locator('#resetModel').isHidden()));
+    await page.waitForFunction(() => {
+      const a = document.querySelector('article[data-xbf-id="2001"]');
+      return a && a.getAttribute('data-xbf-sim') === 'cross-encoder+calibrator';
+    }, { timeout: 10000 });
+    check('open X tab hot-swaps to retrained calibrator without reload', await art('2001').getAttribute('data-xbf-sim') === 'cross-encoder+calibrator');
+    await opt.click('#resetModel');
+    await opt.waitForFunction(() => /Shipped E5 cross-encoder/.test(document.getElementById('modelInfo').textContent));
+    await page.waitForFunction(() => {
+      const a = document.querySelector('article[data-xbf-id="2001"]');
+      return a && a.getAttribute('data-xbf-sim') === 'cross-encoder';
+    }, { timeout: 10000 });
+    check('reset to shipped model restores direct cross-encoder live', await art('2001').getAttribute('data-xbf-sim') === 'cross-encoder');
+
+    // Tailwind DOM fallback (no GraphQL, no data-testid="tweet", no <time>)
+    const tw = await ctx.newPage();
+    await tw.goto('https://x.com/Tz_2022/status/9000');
+    await tw.waitForSelector('article[data-xbf-id="9001"][data-xbf-state="flagged"]', { timeout: 60000 });
+    const tw9001 = await tw.locator('article[data-xbf-id="9001"]').getAttribute('data-xbf-score');
+    const tw9002State = await tw.locator('article[data-xbf-id="9002"]').getAttribute('data-xbf-state');
+    const tw9002Score = await tw.locator('article[data-xbf-id="9002"]').getAttribute('data-xbf-score');
+    const tw9003Score = await tw.locator('article[data-xbf-id="9003"]').getAttribute('data-xbf-score');
+    check('Tailwind DOM fallback flags bot, spares human, exempts OP self-reply',
+      Number(tw9001) > 0.7 && tw9002State === null && Number(tw9002Score) < 0.5 && !tw9003Score,
+      `9001=${tw9001} 9002=${tw9002Score} 9003=${tw9003Score}`);
 
     const errs = logs.filter((t) => /\[xbf\]|error/i.test(t));
     check('no extension errors in page console', errs.length === 0, errs.join(' | '));

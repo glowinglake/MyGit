@@ -14,7 +14,7 @@
     },
     {
       "matches": ["https://x.com/*", "https://twitter.com/*"],
-      "js": ["src/features.js", "src/content.js"],
+      "js": ["src/features.js", "src/calibrator.js", "src/content.js"],
       "css": ["src/content.css"],
       "run_at": "document_start"
     }

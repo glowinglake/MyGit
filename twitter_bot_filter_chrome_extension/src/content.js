@@ -5,11 +5,14 @@
 (() => {
   'use strict';
   const F = window.XBF;
+  const C = window.XBFCal;
   const VERSION = chrome.runtime.getManifest().version;
   const CE_MODEL = 'e5-cross-encoder-v2-192-epoch2';
   const CE_MAX_LEN = 192;
   const tweets = new Map();
   const users = new Map();
+  const domTweets = new Map();    // DOM fallback for X's new Tailwind/SW frontend when GraphQL isn't intercepted
+  const domUsers = new Map();
   const ce = new Map();           // reply tweetId -> direct p(bot) from the cross-encoder
   const ceWanted = new Set();
   const revealed = new Set();
@@ -30,6 +33,7 @@
     return o;
   }
   let settings = Object.assign({}, DEFAULTS);
+  let customCalibrator = null;
   // The signed-in account (X's "twid" cookie, "u=<id>"): its own posts are never marked.
   function viewerId() {
     const m = document.cookie.match(/(?:^|;\s*)twid=(?:u%3D|u=|"u=)(\d+)/);
@@ -38,18 +42,21 @@
 
   function applyStored(s) {
     if ('settings' in s) settings = normSettings(s.settings);
+    if ('customCalibrator' in s) customCalibrator = (C && C.isValid(s.customCalibrator)) ? s.customCalibrator : null;
   }
   (async () => {
     try {
-      const s = await chrome.storage.local.get('settings');
-      applyStored({ settings: s.settings });
+      const s = await chrome.storage.local.get(['settings', 'customCalibrator']);
+      applyStored({ settings: s.settings, customCalibrator: s.customCalibrator });
       rescoreAll();
     } catch (e) { /* extension context may be reloading */ }
   })();
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area !== 'local' || !ch.settings) return;
+    if (area !== 'local') return;
     const s = {};
-    s.settings = ch.settings.newValue;
+    if (ch.settings) s.settings = ch.settings.newValue;
+    if (ch.customCalibrator) s.customCalibrator = ch.customCalibrator.newValue;
+    if (!('settings' in s) && !('customCalibrator' in s)) return;
     applyStored(s);
     ceBroken = 0;
     ceRetryAt = 0;
@@ -58,12 +65,15 @@
 
   function isLiveContext() { return !!(chrome.runtime && chrome.runtime.id); }
 
+  function getTweet(id) { return tweets.get(id) || domTweets.get(id) || null; }
+  function getUser(id) { return users.get(id) || domUsers.get(id) || null; }
+
   function resolveParent(t) {
     if (!t || !t.inReplyToId) return null;
-    const direct = tweets.get(t.inReplyToId);
+    const direct = getTweet(t.inReplyToId);
     if (direct) return direct;
     if (t.conversationId && t.conversationId !== t.id) {
-      const conv = tweets.get(t.conversationId);
+      const conv = getTweet(t.conversationId);
       if (conv) return Object.assign({}, conv, { createdAt: null });
     }
     return null;
@@ -97,7 +107,7 @@
     const ids = [], posts = [], replies = [];
     for (const id of ceWanted) {
       if (ce.has(id) || ids.length >= 8) continue;
-      const t = tweets.get(id);
+      const t = getTweet(id);
       const p = t && F.kindOf(t) === 'reply' ? resolveParent(t) : null;
       if (!p || !p.text) { ceWanted.delete(id); continue; }
       ids.push(id); posts.push(p.text); replies.push(t.text || '');
@@ -117,9 +127,9 @@
     } catch (e) {
       ceBroken++;
       ids.forEach((id) => ceWanted.delete(id));
+      console.warn('[xbf] cross-encoder error' + (ceBroken >= 3 ? ' (paused 30s):' : ':'), e && e.message);
       if (ceBroken >= 3) {
         ceRetryAt = Date.now() + 30000;
-        console.warn('[xbf] cross-encoder temporarily paused (retrying in 30s):', e && e.message);
       }
       if (!ceRetryTimer) {
         ceRetryTimer = setTimeout(() => {
@@ -162,19 +172,40 @@
     return (h >>> 0) / 4294967296 < settings.randomRate;
   }
 
+  function authorOtherTexts(reply) {
+    if (!reply || !reply.authorId) return [];
+    const out = [];
+    for (const t of tweets.values()) {
+      if (t.authorId === reply.authorId && t.id !== reply.id &&
+          (!reply.inReplyToId || t.inReplyToId !== reply.inReplyToId) && t.text) {
+        out.push(t.text);
+        if (out.length >= 20) break;
+      }
+    }
+    return out;
+  }
+
   // ---- scoring ----
-  // Replies only. The direct E5 cross-encoder p(bot) is the final score; there
-  // is no feature vector or logistic layer after it.
+  // Replies only. By default, uses the direct E5 cross-encoder p(bot). When the
+  // user applies a retrained calibrator in Settings, applies it on top of the
+  // cross-encoder log-odds + auxiliary features.
   function scoreTweet(id) {
     if (scoreCache.has(id)) return scoreCache.get(id);
-    const reply = tweets.get(id);
+    const reply = getTweet(id);
     let res = null;
     if (reply && F.kindOf(reply) === 'reply') {
       const parent = resolveParent(reply);
-      const author = users.get(reply.authorId) || null;
+      const author = getUser(reply.authorId);
       if (parent && parent.text && !F.isExempt(reply, parent, author, { viewerId: viewerId() })) {
         wantCE(id);
-        if (ce.has(id)) res = { p: ce.get(id), author, parent, kind: 'reply' };
+        if (ce.has(id)) {
+          const rawP = ce.get(id);
+          const calibrated = !!(C && C.isValid(customCalibrator));
+          const p = calibrated
+            ? C.apply(rawP, reply, parent, author, customCalibrator, { now: Date.now(), authorOtherTexts: authorOtherTexts(reply) })
+            : rawP;
+          res = { p, rawP, calibrated, author, parent, kind: 'reply' };
+        }
       }
     }
     scoreCache.set(id, res);
@@ -186,33 +217,132 @@
   // ---- DOM ----
   let scanTimer = null;
   function scheduleScan() { if (!scanTimer) scanTimer = setTimeout(scan, 80); }
+  function topArticle(node) {
+    let cur = node && node.closest ? node.closest('article') : null;
+    while (cur && cur.parentElement && cur.parentElement.closest('article')) {
+      cur = cur.parentElement.closest('article');
+    }
+    return cur;
+  }
+  function tweetArticles() {
+    const legacy = document.querySelectorAll('article[data-testid="tweet"]');
+    if (legacy.length) return [...legacy];
+    return [...document.querySelectorAll('article')].filter((a) => !a.parentElement || !a.parentElement.closest('article'));
+  }
+
+  function articleText(article) {
+    const legacy = [...article.querySelectorAll('[data-testid="tweetText"]')].filter((el) => el.closest('article') === article);
+    if (legacy.length) return legacy.map((el) => el.innerText.trim()).filter(Boolean).join('\n');
+    const langEls = [...article.querySelectorAll('[lang][dir="auto"]')].filter((el) => el.closest('article') === article && !el.closest('button'));
+    if (langEls.length) return langEls.map((el) => el.innerText.trim()).filter(Boolean).join('\n');
+    return '';
+  }
+
+  function articleHandle(article) {
+    for (const a of article.querySelectorAll('a[href*="/status/"]')) {
+      const nestedArt = a.closest('article');
+      if (nestedArt && nestedArt !== article) continue;
+      const m = (a.getAttribute('href') || '').match(/^\/([^/]+)\/status\/\d+/);
+      if (m && m[1] !== 'i') return m[1];
+    }
+    for (const a of article.querySelectorAll('a[href^="/"]')) {
+      const nestedArt = a.closest('article');
+      if (nestedArt && nestedArt !== article) continue;
+      const m = (a.getAttribute('href') || '').match(/^\/([A-Za-z0-9_]{1,15})(?:[?#]|$)/);
+      if (m && !/^(home|explore|notifications|messages|search|settings|compose|i|intent|hashtag)$/i.test(m[1])) return m[1];
+    }
+    return '';
+  }
+
+  // Fallback when X's new Tailwind/Service-Worker frontend loads a /status/<id>
+  // thread without passing TweetDetail through window.fetch/XHR.
+  function syncDomTweets(articles) {
+    const um = location.pathname.match(/^\/([^/]+)\/status\/(\d+)/);
+    if (!um || !articles.length) return;
+    const focalHandle = um[1];
+    const focalId = um[2];
+    let focalIdx = articles.findIndex((a) => articleId(a) === focalId);
+    if (focalIdx < 0) {
+      focalIdx = articles.findIndex((a) => !!a.querySelector(`a[href*="/status/${focalId}"]`));
+    }
+    if (focalIdx < 0) {
+      const h0 = articleHandle(articles[0]);
+      if (h0 && h0.toLowerCase() === focalHandle.toLowerCase()) focalIdx = 0;
+    }
+    if (focalIdx < 0) return;
+
+    const focalArt = articles[focalIdx];
+    const focalText = articleText(focalArt);
+    const focalAuthorId = 'dom:' + focalHandle.toLowerCase();
+    let changed = false;
+    if (focalText && !tweets.has(focalId)) {
+      const prev = domTweets.get(focalId);
+      if (!prev || prev.text !== focalText) {
+        domTweets.set(focalId, {
+          id: focalId, text: focalText, authorId: focalAuthorId,
+          createdAt: null, inReplyToId: null, inReplyToUserId: null, conversationId: focalId,
+        });
+        domUsers.set(focalAuthorId, { id: focalAuthorId, screenName: focalHandle, youFollow: false, verifiedType: null });
+        changed = true;
+      }
+    }
+    for (let i = focalIdx + 1; i < articles.length; i++) {
+      const art = articles[i];
+      const id = articleId(art);
+      if (!id || id === focalId || tweets.has(id)) continue;
+      const text = articleText(art);
+      if (!text) continue;
+      const handle = articleHandle(art);
+      const authorId = handle ? 'dom:' + handle.toLowerCase() : 'dom:' + id;
+      const prev = domTweets.get(id);
+      if (!prev || prev.text !== text || prev.inReplyToId !== focalId) {
+        domTweets.set(id, {
+          id, text, authorId,
+          createdAt: null, inReplyToId: focalId, inReplyToUserId: null, conversationId: focalId,
+        });
+        if (handle) domUsers.set(authorId, { id: authorId, screenName: handle, youFollow: false, verifiedType: null });
+        changed = true;
+      }
+    }
+    if (changed) scoreCache.clear();
+  }
+
   function scan() {
     scanTimer = null;
     if (!isLiveContext()) { mo.disconnect(); return; }
-    document.querySelectorAll('article[data-testid="tweet"]').forEach(processArticle);
+    const articles = tweetArticles();
+    syncDomTweets(articles);
+    articles.forEach(processArticle);
   }
 
   function articleId(article) {
-    let fallback = null;
+    let directFallback = null;
+    let quoteFallback = null;
     for (const a of article.querySelectorAll('a[href*="/status/"]')) {
-      if (!a.querySelector('time')) continue;
-      const m = a.getAttribute('href').match(/\/status\/(\d+)/);
+      const href = a.getAttribute('href') || '';
+      const m = href.match(/\/status\/(\d+)(?:\/|$|\?|#)/);
       if (!m) continue;
-      // Avoid picking an embedded quote-tweet's timestamp on focal tweets.
+      // Avoid picking an embedded quote-tweet's link/timestamp.
+      const nestedArt = a.closest('article');
       const roleLink = a.closest('[role="link"]');
-      const inQuote = a.closest('[data-testid="quoteTweet"]') || (roleLink && roleLink !== a);
-      if (!inQuote) return m[1];
-      if (!fallback) fallback = m[1];
+      const inQuote = (nestedArt && nestedArt !== article) || a.closest('[data-testid="quoteTweet"]') || (roleLink && roleLink !== a);
+      const isExactStatus = /\/status\/\d+(?:[?#]|$)/.test(href);
+      if (a.querySelector('time')) {
+        if (!inQuote) return m[1];
+        if (!quoteFallback) quoteFallback = m[1];
+      } else if (!inQuote && isExactStatus && !directFallback) {
+        directFallback = m[1];
+      }
     }
-    return fallback;
+    return directFallback || quoteFallback;
   }
 
   // X's own action bar (reply, repost, like, ...). The xbf button goes at its end.
   function actionBar(article) {
     const r = article.querySelector('[data-testid="reply"]');
     const g = r && r.closest('[role="group"]');
-    if (g && article.contains(g)) return g;
-    const all = article.querySelectorAll('[role="group"]');
+    if (g && article.contains(g) && g.closest('article') === article) return g;
+    const all = [...article.querySelectorAll('[role="group"]')].filter((el) => el.closest('article') === article);
     return all.length ? all[all.length - 1] : null;
   }
 
@@ -241,7 +371,7 @@
     const lab = labelCache.get(id) || null;
     const isBot = lab === 'bot' || (lab !== 'human' && r.p >= settings.threshold);
     article.dataset.xbfScore = r.p.toFixed(3);
-    article.dataset.xbfSim = 'cross-encoder';
+    article.dataset.xbfSim = r.calibrated ? 'cross-encoder+calibrator' : 'cross-encoder';
     // States: ask (random check), flagged (grey background), collapsed / shown
     // (collapse mode), removed, plain (scored, not a bot).
     // Random checks come first and cover flagged replies too, so the sample stays uniform.
@@ -368,7 +498,7 @@
     const state = (art && art.dataset.xbfState) || 'plain';
     const pct = Math.round(r.p * 100);
     const who = r.author && r.author.screenName ? '@' + r.author.screenName : '';
-    const key = [state, pct, lab, who].join('|');
+    const key = [state, pct, lab, who, r.calibrated ? 1 : 0, Math.round(r.rawP * 1000)].join('|');
     if (menu.dataset.key !== key) {
       menu.dataset.key = key;
       menu.textContent = '';
@@ -377,7 +507,10 @@
       menu.append(el('div', 'xbf-m-title', `Bot score ${pct}%` + (flaggedLike ? (r.kind === 'post' ? ' · likely LLM bot post' : ' · likely LLM reply bot') : '')));
       if (who) menu.append(el('div', 'xbf-m-line', who));
       if (lab) menu.append(el('div', 'xbf-m-line', LAB_TEXT[lab]));
-      menu.append(el('div', 'xbf-m-why', `E5 cross-encoder · p(bot) = ${(r.p * 100).toFixed(1)}% · reply + parent post`));
+      const why = r.calibrated
+        ? `E5 cross-encoder (retrained) · raw ${(r.rawP * 100).toFixed(1)}% → ${(r.p * 100).toFixed(1)}%`
+        : `E5 cross-encoder · p(bot) = ${(r.p * 100).toFixed(1)}% · reply + parent post`;
+      menu.append(el('div', 'xbf-m-why', why));
       const btns = el('div', 'xbf-btns');
       const add = (act, label) => {
         const b = el('button', 'xbf-btn', label);
@@ -414,10 +547,10 @@
 
   function buildRecord(id, label) {
     const r = scoreTweet(id);
-    const t = tweets.get(id);
+    const t = getTweet(id);
     if (!t) return null;
-    const parent = (r && r.parent) || tweets.get(t.inReplyToId) || null;
-    const author = users.get(t.authorId) || null;
+    const parent = (r && r.parent) || getTweet(t.inReplyToId) || null;
+    const author = getUser(t.authorId);
     const source = askedAt.has(id) ? 'random' : (r && r.p >= settings.threshold ? 'flagged' : 'bar');
     return {
       tweetId: id,
@@ -429,10 +562,12 @@
       author,
       context: {
         score: r ? Number(r.p.toFixed(4)) : null,
+        rawScore: r && typeof r.rawP === 'number' ? Number(r.rawP.toFixed(4)) : null,
+        calibrated: !!(r && r.calibrated),
         threshold: settings.threshold,
         model: CE_MODEL,
         maxLength: CE_MAX_LEN,
-        scorer: 'e5-cross-encoder',
+        scorer: r && r.calibrated ? 'e5-cross-encoder+calibrator' : 'e5-cross-encoder',
         extVersion: VERSION,
         path: location.pathname,
       },
@@ -463,7 +598,7 @@
   // ---- keyboard: Alt+B / Alt+N / Alt+U on the reply under the mouse ----
   let hovered = null;
   document.addEventListener('mouseover', (e) => {
-    const a = e.target && e.target.closest && e.target.closest('article[data-testid="tweet"]');
+    const a = e.target && e.target.closest && (e.target.closest('article[data-testid="tweet"]') || topArticle(e.target));
     hovered = a || null;
   }, true);
   document.addEventListener('keydown', (e) => {

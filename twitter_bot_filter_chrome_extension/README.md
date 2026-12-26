@@ -68,9 +68,20 @@ unpacked extensions can be blocked; use a personal browser profile.
   badge, the post author's own replies, your own accounts (from X's `twid`
   cookie), and retweets.
 - Labels live in IndexedDB. **Uninstalling the extension deletes them.** Export
-  them from Settings as JSONL; import merges history.
-- There is no in-browser Retrain button. Labels are still collected for
-  evaluation and offline training.
+  them from Settings as JSONL; import merges history. Click **View** on any row
+  in Settings to inspect the full record (parent post, reply, history, raw JSON),
+  or inspect an exported JSONL file locally in the terminal:
+
+  ```bash
+  node scripts/inspect-labels.js path/to/xbf-labels.jsonl
+  ```
+
+- **In-browser Retrain**: once you have at least 10 `bot` and 10 `not a bot`
+  labeled replies with parent posts, open Settings → **Scoring model** and click
+  **Retrain on my labels**. It fits a regularized calibrator on top of the E5
+  cross-encoder log-odds plus 9 lightweight reply/account signals, shows a
+  5-fold account-grouped CV comparison against the current scorer, and lets you
+  apply (hot-swapping open X tabs without reload) or reset to the shipped model.
 
 ## What is in this folder
 
@@ -82,6 +93,7 @@ unpacked extensions can be blocked; use a personal browser profile.
 | `lib/` | Bundled Transformers.js and ONNX Runtime Web (licences included) |
 | `models/e5-cross-encoder-v2-192-epoch2/` | Model card; **weights fetched by script** |
 | `scripts/fetch-model.sh` | Downloads and verifies the model release asset |
+| `scripts/inspect-labels.js` | Local CLI to inspect exported label JSONL files |
 | `tests/` | Unit, label-store, and real-Chromium E2E tests |
 | `research/` | Training data, scripts, and evaluation notes |
 | `docs/` | Historical v0.5 research notes (old logistic scorer) |
