@@ -283,6 +283,50 @@ HOMEHARVEST_PRESETS: dict[str, PullPreset] = {
 
 
 @dataclass
+class EmailConfig:
+    """Optional SMTP email notification settings for pull summaries."""
+
+    enabled: bool | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    use_ssl: bool = False
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    from_address: str | None = None
+    to_addresses: tuple[str, ...] = ()
+    subject_prefix: str = "[BayRent]"
+    timeout_seconds: int = 20
+
+    @property
+    def resolved_from(self) -> str | None:
+        return self.from_address or self.smtp_username
+
+    def missing_fields(self) -> list[str]:
+        missing: list[str] = []
+        if not self.smtp_host:
+            missing.append("smtp_host")
+        if not self.to_addresses:
+            missing.append("to_addresses")
+        if not self.resolved_from:
+            missing.append("from_address (or smtp_username)")
+        if self.smtp_username and not self.smtp_password:
+            missing.append("smtp_password")
+        return missing
+
+    @property
+    def is_configured(self) -> bool:
+        return len(self.missing_fields()) == 0
+
+    @property
+    def should_send(self) -> bool:
+        if self.enabled is False:
+            return False
+        if self.enabled is True:
+            return True
+        return self.is_configured
+
+
+@dataclass
 class AppConfig:
     """Resolved runtime configuration."""
 
@@ -297,6 +341,7 @@ class AppConfig:
     rentcast_monthly_cap: int = DEFAULT_RENTCAST_MONTHLY_CAP
     off_market_grace_runs: int = DEFAULT_OFF_MARKET_GRACE_RUNS
     relist_gap_days: int = DEFAULT_RELIST_GAP_DAYS
+    email: EmailConfig = field(default_factory=EmailConfig)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -307,6 +352,36 @@ def _normalize_fallback_source(raw: Any) -> str | None:
     if val in {"", "none", "off", "false"}:
         return None
     return val
+
+
+def _parse_optional_bool(raw: Any) -> bool | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return raw
+    val = str(raw).strip().lower()
+    if val in {"", "auto", "none"}:
+        return None
+    if val in {"1", "true", "yes", "on"}:
+        return True
+    if val in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"Invalid boolean value: {raw!r}")
+
+
+def _parse_email_addresses(raw: Any) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, (list, tuple)):
+        return tuple(str(x).strip() for x in raw if str(x).strip())
+    return tuple(part.strip() for part in str(raw).split(",") if part.strip())
+
+
+def _clean_optional_str(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    val = str(raw).strip()
+    return val or None
 
 
 def load_config(
@@ -350,6 +425,63 @@ def load_config(
     raw_fallback = env_fallback if env_fallback is not None else data.get("fallback_source", DEFAULT_FALLBACK_SOURCE)
     fallback_source = _normalize_fallback_source(raw_fallback)
 
+    raw_email = data.get("email")
+    email_data = raw_email if isinstance(raw_email, dict) else {}
+
+    env_email_enabled = os.environ.get("RENTAL_TRACKER_EMAIL_ENABLED")
+    env_smtp_host = os.environ.get("RENTAL_TRACKER_SMTP_HOST")
+    env_smtp_port = os.environ.get("RENTAL_TRACKER_SMTP_PORT")
+    env_smtp_ssl = os.environ.get("RENTAL_TRACKER_SMTP_SSL")
+    env_smtp_user = os.environ.get("RENTAL_TRACKER_SMTP_USERNAME")
+    env_smtp_pass = os.environ.get("RENTAL_TRACKER_SMTP_PASSWORD")
+    env_email_from = os.environ.get("RENTAL_TRACKER_EMAIL_FROM")
+    env_email_to = os.environ.get("RENTAL_TRACKER_EMAIL_TO")
+    env_email_prefix = os.environ.get("RENTAL_TRACKER_EMAIL_SUBJECT_PREFIX")
+    env_email_timeout = os.environ.get("RENTAL_TRACKER_EMAIL_TIMEOUT")
+
+    email_enabled = _parse_optional_bool(
+        env_email_enabled if env_email_enabled is not None else email_data.get("enabled")
+    )
+    smtp_host = _clean_optional_str(
+        env_smtp_host if env_smtp_host is not None else email_data.get("smtp_host")
+    )
+    smtp_port = int(env_smtp_port if env_smtp_port else email_data.get("smtp_port", 587))
+    use_ssl_parsed = _parse_optional_bool(
+        env_smtp_ssl if env_smtp_ssl is not None else email_data.get("use_ssl")
+    )
+    smtp_username = _clean_optional_str(
+        env_smtp_user if env_smtp_user is not None else email_data.get("smtp_username")
+    )
+    smtp_password = _clean_optional_str(
+        env_smtp_pass if env_smtp_pass is not None else email_data.get("smtp_password")
+    )
+    from_address = _clean_optional_str(
+        env_email_from if env_email_from is not None else email_data.get("from_address")
+    )
+    to_addresses = _parse_email_addresses(
+        env_email_to if env_email_to is not None else email_data.get("to_addresses")
+    )
+    subject_prefix = _clean_optional_str(
+        env_email_prefix if env_email_prefix is not None else email_data.get("subject_prefix")
+    ) or "[BayRent]"
+    timeout_seconds = max(
+        1,
+        int(env_email_timeout if env_email_timeout else email_data.get("timeout_seconds", 20)),
+    )
+
+    email_cfg = EmailConfig(
+        enabled=email_enabled,
+        smtp_host=smtp_host,
+        smtp_port=smtp_port,
+        use_ssl=bool(use_ssl_parsed),
+        smtp_username=smtp_username,
+        smtp_password=smtp_password,
+        from_address=from_address,
+        to_addresses=to_addresses,
+        subject_prefix=subject_prefix,
+        timeout_seconds=timeout_seconds,
+    )
+
     known_keys = {
         "db_path",
         "default_source",
@@ -362,6 +494,7 @@ def load_config(
         "rentcast_monthly_cap",
         "off_market_grace_runs",
         "relist_gap_days",
+        "email",
     }
     extra = {k: v for k, v in data.items() if k not in known_keys}
 
@@ -377,5 +510,6 @@ def load_config(
         rentcast_monthly_cap=max(0, rc_cap),
         off_market_grace_runs=max(1, int(data.get("off_market_grace_runs", DEFAULT_OFF_MARKET_GRACE_RUNS))),
         relist_gap_days=max(1, int(data.get("relist_gap_days", DEFAULT_RELIST_GAP_DAYS))),
+        email=email_cfg,
         extra=extra,
     )

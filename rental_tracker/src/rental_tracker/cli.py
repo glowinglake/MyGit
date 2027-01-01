@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import sqlite3
+import time
 from pathlib import Path
 
 import click
@@ -27,7 +29,14 @@ from .config import (
 )
 from .db import connect_db, ensure_db, get_monthly_api_usage
 from .demo_seed import clear_demo_data, seed_demo_data
-from .ingest import ingest_records
+from .ingest import RunSummary, ingest_records
+from .notify import (
+    EmailConfigError,
+    PullNotificationContext,
+    collect_pull_highlights,
+    send_email,
+    send_pull_notification,
+)
 from .sources.base import FetchResult
 from .sources.file_import import load_listings_from_csv, load_listings_from_json
 from .sources.homeharvest import HomeHarvestAdapter
@@ -245,6 +254,7 @@ def _run_homeharvest_pull(
 @click.option("--max-requests", type=int, default=20, show_default=True, help="Hard cap of API requests/lookups for this run.")
 @click.option("--monthly-cap", type=int, default=None, help="Hard monthly cap (defaults: 950 housedata, 45 rentcast).")
 @click.option("--dry-run", is_flag=True, help="Print planned request parameters and quota without calling API.")
+@click.option("--notify/--no-notify", "notify_override", default=None, help="Send summary email after pull (default: auto when [email] is configured).")
 @click.pass_context
 def pull(
     ctx: click.Context,
@@ -267,6 +277,7 @@ def pull(
     max_requests: int,
     monthly_cap: int | None,
     dry_run: bool,
+    notify_override: bool | None,
 ) -> None:
     """Pull rental listings from HouseData (default), RentCast, or HomeHarvest with automatic fallback."""
     cfg = ctx.obj["config"]
@@ -356,9 +367,15 @@ def pull(
         conn.close()
         return
 
-    if chosen_source == "homeharvest":
-        try:
-            summary = _run_homeharvest_pull(
+    started_dt = datetime.now().astimezone()
+    started_mono = time.monotonic()
+    primary_summary: RunSummary | None = None
+    fallback_summary: RunSummary | None = None
+    top_error: str | None = None
+
+    try:
+        if chosen_source == "homeharvest":
+            primary_summary = _run_homeharvest_pull(
                 conn,
                 cfg=cfg,
                 preset=preset,
@@ -373,28 +390,26 @@ def pull(
                 limit=limit,
                 extra_property_data=extra_property_data,
             )
-        finally:
-            conn.close()
-        if summary.status == "failed":
-            raise click.ClickException(summary.error_message or "HomeHarvest pull failed.")
-        return
+            if primary_summary.status == "failed":
+                raise click.ClickException(primary_summary.error_message or "HomeHarvest pull failed.")
+            return
 
-    # Primary API source (HouseData or RentCast)
-    api_key = cfg.housedata_api_key if chosen_source == "housedata" else cfg.rentcast_api_key
-    if not api_key:
-        if chosen_source == "housedata":
-            missing_msg = (
-                "HOUSEDATA_API_KEY not set. Get a free no-card key at https://housedata.dev "
-                "and export HOUSEDATA_API_KEY (or set housedata_api_key in config.toml)."
-            )
-        else:
-            missing_msg = "RENTCAST_API_KEY not set. Export RENTCAST_API_KEY or set rentcast_api_key in config.toml."
+        # Primary API source (HouseData or RentCast)
+        api_key = cfg.housedata_api_key if chosen_source == "housedata" else cfg.rentcast_api_key
+        if not api_key:
+            if chosen_source == "housedata":
+                missing_msg = (
+                    "HOUSEDATA_API_KEY not set. Get a free no-card key at https://housedata.dev "
+                    "and export HOUSEDATA_API_KEY (or set housedata_api_key in config.toml)."
+                )
+            else:
+                missing_msg = "RENTCAST_API_KEY not set. Export RENTCAST_API_KEY or set rentcast_api_key in config.toml."
 
-        if fallback_source == "homeharvest":
-            click.echo(f"Warning: {missing_msg}", err=True)
-            click.echo("Falling back to HomeHarvest...", err=True)
-            try:
-                fb_summary = _run_homeharvest_pull(
+            if fallback_source == "homeharvest":
+                top_error = missing_msg
+                click.echo(f"Warning: {missing_msg}", err=True)
+                click.echo("Falling back to HomeHarvest...", err=True)
+                fallback_summary = _run_homeharvest_pull(
                     conn,
                     cfg=cfg,
                     preset=preset,
@@ -410,94 +425,90 @@ def pull(
                     extra_property_data=extra_property_data,
                     fallback_for=chosen_source,
                 )
-            finally:
-                conn.close()
-            if fb_summary.status == "failed":
-                raise click.ClickException(
-                    f"Primary missing key ({missing_msg}); HomeHarvest fallback failed: {fb_summary.error_message}"
-                )
-            return
+                if fallback_summary.status == "failed":
+                    raise click.ClickException(
+                        f"Primary missing key ({missing_msg}); HomeHarvest fallback failed: {fallback_summary.error_message}"
+                    )
+                return
 
-        conn.close()
-        raise click.ClickException(missing_msg)
+            raise click.ClickException(missing_msg)
 
-    if chosen_source == "housedata":
-        adapter = HouseDataAdapter(
-            api_key=api_key,
-            conn=conn,
-            circles=circles,
-            property_type=prop_type,
-            allowed_subregions=allowed_subregions,
-            site=housedata_site,
-            enrich_facts=enrich_facts,
-            limit=eff_limit,
-            max_requests=max_requests,
-            monthly_cap=cap if cap is not None else cfg.housedata_monthly_cap,
-        )
-        reconcile_ok = True
-    else:
-        adapter = RentCastAdapter(
-            api_key=api_key,
-            conn=conn,
-            circles=circles,
-            property_type=prop_type,
-            status=status,
-            days_old=days_old,
-            limit=eff_limit,
-            max_requests=max_requests,
-            monthly_cap=cap if cap is not None else cfg.rentcast_monthly_cap,
-        )
-        reconcile_ok = status.lower() == "active"
+        if chosen_source == "housedata":
+            adapter = HouseDataAdapter(
+                api_key=api_key,
+                conn=conn,
+                circles=circles,
+                property_type=prop_type,
+                allowed_subregions=allowed_subregions,
+                site=housedata_site,
+                enrich_facts=enrich_facts,
+                limit=eff_limit,
+                max_requests=max_requests,
+                monthly_cap=cap if cap is not None else cfg.housedata_monthly_cap,
+            )
+            reconcile_ok = True
+        else:
+            adapter = RentCastAdapter(
+                api_key=api_key,
+                conn=conn,
+                circles=circles,
+                property_type=prop_type,
+                status=status,
+                days_old=days_old,
+                limit=eff_limit,
+                max_requests=max_requests,
+                monthly_cap=cap if cap is not None else cfg.rentcast_monthly_cap,
+            )
+            reconcile_ok = status.lower() == "active"
 
-    try:
-        res = adapter.fetch()
-    except Exception as exc:
-        res = FetchResult(
-            records=[],
-            api_requests_used=0,
-            partial=True,
-            error_message=f"{source_label} unexpected error: {type(exc).__name__}: {exc}",
-            params={"propertyType": prop_type},
-        )
-
-    if res.partial and not res.records:
-        run_status = "failed"
-    elif res.partial:
-        run_status = "partial"
-    else:
-        run_status = "success"
-
-    summary = ingest_records(
-        conn,
-        res.records,
-        source=chosen_source,
-        query_scope=scope,
-        params=res.params,
-        reconcile_missing=(not res.partial and reconcile_ok),
-        off_market_grace_runs=cfg.off_market_grace_runs,
-        relist_gap_days=cfg.relist_gap_days,
-        api_requests_used=res.api_requests_used,
-        run_status=run_status,
-        error_message=res.error_message,
-    )
-
-    click.echo(
-        f"Run #{summary.run_id} [{summary.status}] — API reqs: {summary.api_requests_used}, "
-        f"fetched: {summary.records_fetched}, deduped: {summary.records_deduped}, "
-        f"new props: {summary.new_properties}, new eps: {summary.new_episodes}, "
-        f"price changes: {summary.price_changes}, closed: {summary.closed_episodes}"
-    )
-    if summary.error_message:
-        click.echo(f"Note: {summary.error_message}", err=True)
-
-    if run_status in {"failed", "partial"} and fallback_source == "homeharvest":
-        click.echo(
-            f"Primary source {source_label} ended with status '{run_status}' "
-            f"({summary.error_message or 'incomplete'}). Falling back to HomeHarvest...",
-            err=True,
-        )
         try:
-            fb_summary = _run_homeharvest_pull(
+            res = adapter.fetch()
+        except Exception as exc:
+            res = FetchResult(
+                records=[],
+                api_requests_used=0,
+                partial=True,
+                error_message=f"{source_label} unexpected error: {type(exc).__name__}: {exc}",
+                params={"propertyType": prop_type},
+            )
+
+        if res.partial and not res.records:
+            run_status = "failed"
+        elif res.partial:
+            run_status = "partial"
+        else:
+            run_status = "success"
+
+        primary_summary = ingest_records(
+            conn,
+            res.records,
+            source=chosen_source,
+            query_scope=scope,
+            params=res.params,
+            reconcile_missing=(not res.partial and reconcile_ok),
+            off_market_grace_runs=cfg.off_market_grace_runs,
+            relist_gap_days=cfg.relist_gap_days,
+            api_requests_used=res.api_requests_used,
+            run_status=run_status,
+            error_message=res.error_message,
+        )
+
+        click.echo(
+            f"Run #{primary_summary.run_id} [{primary_summary.status}] — API reqs: {primary_summary.api_requests_used}, "
+            f"fetched: {primary_summary.records_fetched}, deduped: {primary_summary.records_deduped}, "
+            f"new props: {primary_summary.new_properties}, new eps: {primary_summary.new_episodes}, "
+            f"price changes: {primary_summary.price_changes}, closed: {primary_summary.closed_episodes}"
+        )
+        if primary_summary.error_message:
+            click.echo(f"Note: {primary_summary.error_message}", err=True)
+
+        if run_status in {"failed", "partial"} and fallback_source == "homeharvest":
+            click.echo(
+                f"Primary source {source_label} ended with status '{run_status}' "
+                f"({primary_summary.error_message or 'incomplete'}). Falling back to HomeHarvest...",
+                err=True,
+            )
+            fallback_summary = _run_homeharvest_pull(
                 conn,
                 cfg=cfg,
                 preset=preset,
@@ -512,20 +523,71 @@ def pull(
                 limit=limit,
                 extra_property_data=extra_property_data,
                 fallback_for=chosen_source,
-                primary_run_id=summary.run_id,
+                primary_run_id=primary_summary.run_id,
             )
+            if run_status == "failed" and fallback_summary.status == "failed":
+                raise click.ClickException(
+                    f"{source_label} failed ({primary_summary.error_message}); "
+                    f"HomeHarvest fallback failed ({fallback_summary.error_message})."
+                )
+            return
+
+        if run_status == "failed":
+            raise click.ClickException(primary_summary.error_message or f"{source_label} pull failed.")
+    except click.ClickException as exc:
+        top_error = exc.message
+        raise
+    except Exception as exc:
+        top_error = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        finished_dt = datetime.now().astimezone()
+        duration_seconds = max(0.0, time.monotonic() - started_mono)
+        monthly_usage: int | None = None
+        active_total: int | None = None
+        highlights: dict = {}
+        try:
+            monthly_usage = get_monthly_api_usage(conn, source=chosen_source)
+            row = conn.execute("SELECT COUNT(*) FROM listing_episodes WHERE status = 'active'").fetchone()
+            active_total = int(row[0]) if row else 0
+            run_ids = [s.run_id for s in (primary_summary, fallback_summary) if s is not None]
+            highlights = collect_pull_highlights(conn, run_ids)
+        except Exception:
+            pass
         finally:
             conn.close()
-        if run_status == "failed" and fb_summary.status == "failed":
-            raise click.ClickException(
-                f"{source_label} failed ({summary.error_message}); "
-                f"HomeHarvest fallback failed ({fb_summary.error_message})."
-            )
-        return
 
-    conn.close()
-    if run_status == "failed":
-        raise click.ClickException(summary.error_message or f"{source_label} pull failed.")
+        if notify_override is not False:
+            notif_ctx = PullNotificationContext(
+                primary_source=chosen_source,
+                scope=scope,
+                started_at=started_dt.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                finished_at=finished_dt.strftime("%Y-%m-%d %H:%M:%S %Z"),
+                duration_seconds=duration_seconds,
+                primary_summary=primary_summary,
+                fallback_summary=fallback_summary,
+                monthly_usage=monthly_usage,
+                monthly_cap=cap,
+                active_listings_total=active_total,
+                error_message=top_error,
+                new_samples=highlights.get("new_samples", []),
+                new_total_unique=highlights.get("new_total_unique", 0),
+                price_change_samples=highlights.get("price_change_samples", []),
+                price_change_total_unique=highlights.get("price_change_total_unique", 0),
+                closed_samples=highlights.get("closed_samples", []),
+                closed_total_unique=highlights.get("closed_total_unique", 0),
+                active_samples=highlights.get("active_samples", []),
+                market_snapshot=highlights.get("market_snapshot"),
+            )
+            sent, mail_err = send_pull_notification(
+                cfg.email,
+                notif_ctx,
+                force=(notify_override is True),
+            )
+            if sent:
+                click.echo(f"Email summary sent to {', '.join(cfg.email.to_addresses)}.")
+            elif mail_err:
+                click.echo(f"Warning: failed to send summary email: {mail_err}", err=True)
 
 
 @main.command("import-file")
@@ -926,6 +988,34 @@ def sql(ctx: click.Context, sql_query: str) -> None:
         return
     rows = [["" if r[c] is None else str(r[c]) for c in cols] for r in fetched]
     _print_table(cols, rows)
+
+
+@main.command("test-email")
+@click.pass_context
+def test_email(ctx: click.Context) -> None:
+    """Send a test summary email using [email] settings from config.toml or env vars."""
+    cfg = ctx.obj["config"]
+    now_str = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    subject = f"{cfg.email.subject_prefix.strip()} Test email".strip()
+    body = (
+        "This is a test email from BayRent Archive (rental-tracker).\n\n"
+        f"Sent at: {now_str}\n"
+        f"SMTP server: {cfg.email.smtp_host}:{cfg.email.smtp_port}\n"
+        "If you received this message, pull summary emails are configured correctly.\n"
+    )
+    try:
+        send_email(cfg.email, subject=subject, body=body)
+    except EmailConfigError as exc:
+        raise click.ClickException(
+            f"{exc}. Configure the [email] section in config.toml or RENTAL_TRACKER_SMTP_* / RENTAL_TRACKER_EMAIL_* env vars."
+        ) from exc
+    except Exception as exc:
+        raise click.ClickException(f"Failed to send test email: {type(exc).__name__}: {exc}") from exc
+
+    click.echo(
+        f"Test email sent to {', '.join(cfg.email.to_addresses)} "
+        f"via {cfg.email.smtp_host}:{cfg.email.smtp_port}."
+    )
 
 
 @main.command()

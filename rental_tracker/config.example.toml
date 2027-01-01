@@ -26,3 +26,22 @@ off_market_grace_runs = 2
 
 # Gap in days after closure before a property reappearing starts a new listing episode.
 relist_gap_days = 30
+
+# Optional email summary after every `pull` (success, partial, fallback, or failure).
+# Auto-enabled whenever smtp_host, from_address (or smtp_username), and to_addresses are set.
+# For Gmail: enable 2-Step Verification and create a 16-character App Password.
+# You can also set these via .env using RENTAL_TRACKER_SMTP_HOST, RENTAL_TRACKER_SMTP_PORT,
+# RENTAL_TRACKER_SMTP_SSL, RENTAL_TRACKER_SMTP_USERNAME, RENTAL_TRACKER_SMTP_PASSWORD,
+# RENTAL_TRACKER_EMAIL_FROM, RENTAL_TRACKER_EMAIL_TO, RENTAL_TRACKER_EMAIL_ENABLED,
+# RENTAL_TRACKER_EMAIL_SUBJECT_PREFIX, and RENTAL_TRACKER_EMAIL_TIMEOUT.
+# [email]
+# enabled = true                # Optional override: true / false (omit to auto-enable when configured)
+# smtp_host = "smtp.gmail.com"  # iCloud: "smtp.mail.me.com"
+# smtp_port = 587               # 587 = STARTTLS, 465 = SSL
+# use_ssl = false               # Automatically true when smtp_port = 465
+# smtp_username = "your.email@gmail.com"
+# smtp_password = "your-16-char-app-password"
+# from_address = "your.email@gmail.com"
+# to_addresses = ["your.email@gmail.com"]
+# subject_prefix = "[BayRent]"
+# timeout_seconds = 20
