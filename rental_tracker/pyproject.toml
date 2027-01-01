@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rental-tracker"
+version = "0.1.0"
+description = "Offline-first SQLite home rental listing tracker and Zillow-style local web explorer for SF Bay Area (Peninsula & South Bay SFH/Townhouse)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "click>=8.1",
+    "fastapi>=0.110",
+    "pydantic>=2.0",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+homeharvest = ["homeharvest>=2.0"]
+
+[project.scripts]
+rental-tracker = "rental_tracker.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rental_tracker = ["web/static/*"]

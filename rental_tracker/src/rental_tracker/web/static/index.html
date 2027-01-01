@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BayRent Archive — Peninsula &amp; South Bay Rental Tracker</title>
+  <meta name="description" content="Offline-first SQLite rental listing archive, interactive Peninsula & South Bay map, and historical trend analytics for Single Family and Townhouse rentals." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 10.5L12 3L21 10.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V10.5Z' fill='%23006AFF'/%3E%3Cpath d='M8 21v-7.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1V21' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="app-header" id="app-header">
+    <div class="header-brand-row">
+      <div class="brand-group">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M3 10.5L12 3L21 10.5V20C21 20.55 20.55 21 20 21H4C3.45 21 3 20.55 3 20V10.5Z" fill="#006AFF"/>
+            <path d="M8 21V13.5C8 12.95 8.45 12.5 9 12.5H15C15.55 12.5 16 12.95 16 13.5V21" fill="#FFFFFF"/>
+            <path d="M5 17.5C7.5 15.8 10 15.8 12 16.8C14 17.8 16.5 17.8 19 16" stroke="#006AFF" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">BayRent Archive</h1>
+          <p class="brand-subtitle">Peninsula &amp; South Bay · Single Family &amp; Townhouse · Offline SQLite</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="db-status-text" id="db-status-summary">Loading archive…</div>
+        <button type="button" class="btn btn-outline" id="btn-export-csv" title="Download matching listings as CSV">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export CSV
+        </button>
+        <button type="button" class="btn btn-primary-soft" id="btn-open-data-modal">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          Data &amp; Quota
+        </button>
+      </div>
+    </div>
+
+    <nav class="filter-bar" aria-label="Rental listing filters">
+      <div class="search-field">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="search" id="filter-search" placeholder="Address, city, neighborhood, or ZIP (e.g. 94301)" autocomplete="off" />
+      </div>
+
+      <!-- 1. Time Period Dropdown -->
+      <div class="filter-dropdown" data-menu="period">
+        <button type="button" class="filter-btn" id="btn-filter-period" aria-expanded="false">
+          <span class="filter-btn-label">Time Period</span>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="popover popover-wide" id="menu-period" role="dialog" aria-label="Time Period Filter">
+          <div class="popover-title">Availability Window</div>
+          <div class="segmented-row" id="period-mode-group">
+            <button type="button" class="seg-btn active" data-mode="all">All Recorded</button>
+            <button type="button" class="seg-btn" data-mode="current">Active Now</button>
+            <button type="button" class="seg-btn" data-mode="period">During Period</button>
+          </div>
+          <div class="date-range-row" id="period-dates-row">
+            <label class="field-label">From
+              <input type="date" id="filter-active-from" />
+            </label>
+            <span class="range-dash">→</span>
+            <label class="field-label">To
+              <input type="date" id="filter-active-to" />
+            </label>
+          </div>
+          <div class="chip-grid" id="period-presets">
+            <button type="button" class="preset-chip" data-from="2026-01-01" data-to="2026-12-31">All 2026</button>
+            <button type="button" class="preset-chip" data-from="2026-01-01" data-to="2026-03-31">Q1 2026</button>
+            <button type="button" class="preset-chip" data-from="2026-04-01" data-to="2026-06-30">Q2 2026</button>
+            <button type="button" class="preset-chip" data-from="2026-06-01" data-to="2026-08-31">Summer Jun–Aug</button>
+            <button type="button" class="preset-chip" data-from="2026-07-01" data-to="2026-09-30">Q3 2026</button>
+            <button type="button" class="preset-chip" data-from="2026-10-01" data-to="2026-12-31">Q4 2026</button>
+          </div>
+          <div class="popover-footer">
+            <button type="button" class="btn-link" data-clear="period">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" data-apply="period">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Price Dropdown -->
+      <div class="filter-dropdown" data-menu="price">
+        <button type="button" class="filter-btn" id="btn-filter-price" aria-expanded="false">
+          <span class="filter-btn-label">Price</span>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="popover" id="menu-price" role="dialog" aria-label="Price Filter">
+          <div class="popover-title">Monthly Rent</div>
+          <div class="two-col-inputs">
+            <label class="field-label">Minimum ($)
+              <input type="number" id="filter-min-price" min="0" step="250" placeholder="No Min" />
+            </label>
+            <label class="field-label">Maximum ($)
+              <input type="number" id="filter-max-price" min="0" step="250" placeholder="No Max" />
+            </label>
+          </div>
+          <div class="chip-grid">
+            <button type="button" class="preset-chip" data-pmin="" data-pmax="4500">Under $4.5k</button>
+            <button type="button" class="preset-chip" data-pmin="4500" data-pmax="6500">$4.5k – $6.5k</button>
+            <button type="button" class="preset-chip" data-pmin="6500" data-pmax="9000">$6.5k – $9k</button>
+            <button type="button" class="preset-chip" data-pmin="9000" data-pmax="">$9k+</button>
+          </div>
+          <div class="popover-footer">
+            <button type="button" class="btn-link" data-clear="price">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" data-apply="price">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Beds & Baths Dropdown -->
+      <div class="filter-dropdown" data-menu="beds">
+        <button type="button" class="filter-btn" id="btn-filter-beds" aria-expanded="false">
+          <span class="filter-btn-label">Beds &amp; Baths</span>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="popover popover-wide" id="menu-beds" role="dialog" aria-label="Beds and Baths Filter">
+          <div class="popover-title">Bedrooms</div>
+          <div class="segmented-row" id="beds-seg">
+            <button type="button" class="seg-btn active" data-val="">Any</button>
+            <button type="button" class="seg-btn" data-val="1">1+</button>
+            <button type="button" class="seg-btn" data-val="2">2+</button>
+            <button type="button" class="seg-btn" data-val="3">3+</button>
+            <button type="button" class="seg-btn" data-val="4">4+</button>
+            <button type="button" class="seg-btn" data-val="5">5+</button>
+          </div>
+          <div class="popover-title mt-md">Bathrooms</div>
+          <div class="segmented-row" id="baths-seg">
+            <button type="button" class="seg-btn active" data-val="">Any</button>
+            <button type="button" class="seg-btn" data-val="1">1+</button>
+            <button type="button" class="seg-btn" data-val="1.5">1.5+</button>
+            <button type="button" class="seg-btn" data-val="2">2+</button>
+            <button type="button" class="seg-btn" data-val="3">3+</button>
+          </div>
+          <div class="popover-footer">
+            <button type="button" class="btn-link" data-clear="beds">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" data-apply="beds">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Home Type Dropdown -->
+      <div class="filter-dropdown" data-menu="type">
+        <button type="button" class="filter-btn" id="btn-filter-type" aria-expanded="false">
+          <span class="filter-btn-label">Home Type</span>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="popover" id="menu-type" role="dialog" aria-label="Home Type Filter">
+          <div class="popover-title">Property Type</div>
+          <div class="checkbox-list" id="type-checkbox-list">
+            <label class="check-item"><input type="checkbox" value="Single Family" checked /> Single Family (SFH)</label>
+            <label class="check-item"><input type="checkbox" value="Townhouse" checked /> Townhouse</label>
+          </div>
+          <div class="popover-note">Default scope tracks Single Family &amp; Townhouse. Additional types appear here if imported.</div>
+          <div class="popover-footer">
+            <button type="button" class="btn-link" data-clear="type">Select All</button>
+            <button type="button" class="btn btn-primary btn-sm" data-apply="type">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Size & Lot Dropdown -->
+      <div class="filter-dropdown" data-menu="size">
+        <button type="button" class="filter-btn" id="btn-filter-size" aria-expanded="false">
+          <span class="filter-btn-label">Size &amp; Lot</span>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="popover popover-wide" id="menu-size" role="dialog" aria-label="House and Lot Size Filter">
+          <div class="popover-title">House Square Footage</div>
+          <div class="two-col-inputs">
+            <label class="field-label">Min Sq Ft
+              <input type="number" id="filter-min-sqft" min="0" step="100" placeholder="No Min" />
+            </label>
+            <label class="field-label">Max Sq Ft
+              <input type="number" id="filter-max-sqft" min="0" step="100" placeholder="No Max" />
+            </label>
+          </div>
+          <div class="popover-title mt-md">Lot Size (sq ft)</div>
+          <div class="two-col-inputs">
+            <label class="field-label">Min Lot
+              <input type="number" id="filter-min-lot" min="0" step="500" placeholder="No Min" />
+            </label>
+            <label class="field-label">Max Lot
+              <input type="number" id="filter-max-lot" min="0" step="500" placeholder="No Max" />
+            </label>
+          </div>
+          <div class="chip-grid">
+            <button type="button" class="preset-chip" data-smin="1500" data-smax="2500" data-lmin="" data-lmax="">1,500–2,500 sqft</button>
+            <button type="button" class="preset-chip" data-smin="2200" data-smax="" data-lmin="" data-lmax="">2,200+ sqft</button>
+            <button type="button" class="preset-chip" data-smin="" data-smax="" data-lmin="5000" data-lmax="">Lot 5,000+ sqft</button>
+            <button type="button" class="preset-chip" data-smin="" data-smax="" data-lmin="8000" data-lmax="">Lot 8,000+ sqft</button>
+          </div>
+          <div class="popover-footer">
+            <button type="button" class="btn-link" data-clear="size">Clear</button>
+            <button type="button" class="btn btn-primary btn-sm" data-apply="size">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. More Filters Dropdown -->
+      <div class="filter-dropdown" data-menu="more">
+        <button type="button" class="filter-btn" id="btn-filter-more" aria-expanded="false">
+          <span class="filter-btn-label">More</span>
+          <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="popover popover-wide" id="menu-more" role="dialog" aria-label="More Filters">
+          <div class="popover-title">Area / Subregion</div>
+          <div class="checkbox-inline" id="subregion-checkbox-list">
+            <label class="check-item"><input type="checkbox" value="Peninsula" checked /> Peninsula</label>
+            <label class="check-item"><input type="checkbox" value="South Bay" checked /> South Bay</label>
+          </div>
+          <div class="popover-title mt-md">Listing Status</div>
+          <div class="segmented-row" id="status-seg">
+            <button type="button" class="seg-btn active" data-val="all">All</button>
+            <button type="button" class="seg-btn" data-val="active">Active Only</button>
+            <button type="button" class="seg-btn" data-val="closed">Closed / Leased</button>
+          </div>
+          <div class="two-col-inputs mt-md">
+            <label class="field-label">Min Year Built
+              <input type="number" id="filter-min-year" min="1850" max="2030" placeholder="Any" />
+            </label>
+            <label class="field-label">Max Year Built
+              <input type="number" id="filter-max-year" min="1850" max="2030" placeholder="Any" />
+            </label>
+          </div>
+          <div class="two-col-inputs mt-sm">
+            <label class="field-label">Min Days on Mkt
+              <input type="number" id="filter-min-dom" min="0" placeholder="Any" />
+            </label>
+            <label class="field-label">Data Source
+              <select id="filter-source">
+                <option value="">All Sources</option>
+              </select>
+            </label>
+          </div>
+          <label class="check-item mt-md">
+            <input type="checkbox" id="filter-price-drop-only" /> Price drops only
+          </label>
+          <div class="popover-footer">
+            <button type="button" class="btn-link" data-clear="more">Reset More</button>
+            <button type="button" class="btn btn-primary btn-sm" data-apply="more">Apply</button>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="btn-link reset-all-btn" id="btn-reset-all">Reset</button>
+    </nav>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <!-- Left Column: Interactive Peninsula & South Bay Map -->
+    <section class="map-pane" aria-label="Interactive rental map">
+      <div class="map-toolbar">
+        <label class="map-toggle">
+          <input type="checkbox" id="toggle-map-bounds" />
+          <span>Search as I move the map</span>
+        </label>
+        <div class="map-controls-right">
+          <label class="map-color-select">
+            <span>Color by</span>
+            <select id="map-color-by">
+              <option value="status">Status</option>
+              <option value="price">Rent</option>
+              <option value="rpsf">$/sqft</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-sm btn-surface" id="btn-map-fit">Fit All</button>
+        </div>
+      </div>
+
+      <div id="map-canvas" class="map-canvas"></div>
+
+      <div class="map-popup-card" id="map-popup-card" hidden></div>
+
+      <div class="map-legend" id="map-legend">
+        <span class="legend-item"><span class="legend-dot dot-active"></span> Active</span>
+        <span class="legend-item"><span class="legend-dot dot-drop"></span> Price Drop</span>
+        <span class="legend-item"><span class="legend-dot dot-closed"></span> Closed</span>
+      </div>
+      <div class="map-mode-badge" id="map-mode-badge">Offline SVG Map</div>
+    </section>
+
+    <!-- Right Column: Sticky KPI Strip + Listings / Aggregated Analytics Tabs -->
+    <section class="results-pane" aria-label="Rental listings and aggregated statistics">
+      <div class="kpi-strip" id="kpi-strip">
+        <div class="kpi-cell">
+          <div class="kpi-label">Matching Homes</div>
+          <div class="kpi-value" id="kpi-total">—</div>
+          <div class="kpi-sub" id="kpi-total-sub">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">Median Rent</div>
+          <div class="kpi-value" id="kpi-median-rent">—</div>
+          <div class="kpi-sub" id="kpi-rent-iqr">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">Median $/sqft</div>
+          <div class="kpi-value" id="kpi-rpsf">—</div>
+          <div class="kpi-sub" id="kpi-size-sub">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">Median DOM</div>
+          <div class="kpi-value" id="kpi-dom">—</div>
+          <div class="kpi-sub" id="kpi-lot-sub">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">Price Drops</div>
+          <div class="kpi-value" id="kpi-drop-pct">—</div>
+          <div class="kpi-sub" id="kpi-drop-sub">—</div>
+        </div>
+      </div>
+
+      <div class="pane-tabs-row">
+        <div class="pane-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected="true" class="tab-btn active" id="tab-listings" data-tab="listings">
+            Listings <span class="tab-count" id="tab-listings-count">0</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" class="tab-btn" id="tab-aggregates" data-tab="aggregates">
+            Aggregated Results &amp; Trends
+          </button>
+        </div>
+
+        <div class="tab-context-control" id="listings-sort-wrap">
+          <label class="sort-label" for="sort-select">Sort</label>
+          <select id="sort-select">
+            <option value="last_seen:desc">Recently Seen</option>
+            <option value="newest:desc">Newest Listed</option>
+            <option value="price:asc">Rent: Low to High</option>
+            <option value="price:desc">Rent: High to Low</option>
+            <option value="rent_per_sqft:asc">$/sqft: Low to High</option>
+            <option value="sqft:desc">Largest House</option>
+            <option value="lot_size:desc">Largest Lot</option>
+            <option value="price_drop:desc">Biggest Price Drop</option>
+            <option value="dom:desc">Longest on Market</option>
+          </select>
+        </div>
+
+        <div class="tab-context-control" id="agg-granularity-wrap" hidden>
+          <div class="segmented-row segmented-compact" id="granularity-seg">
+            <button type="button" class="seg-btn active" data-gran="month">Monthly</button>
+            <button type="button" class="seg-btn" data-gran="week">Weekly</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="active-filter-bar" id="active-filter-chips" hidden></div>
+
+      <!-- Tab 1: Listings Grid -->
+      <div class="tab-panel" id="panel-listings">
+        <div class="cards-grid" id="cards-grid"></div>
+        <div class="empty-state" id="empty-state" hidden>
+          <h3>No matching rentals found</h3>
+          <p id="empty-state-msg">Adjust your filters or load data via Data &amp; Quota to explore Peninsula &amp; South Bay rentals.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-outline" id="btn-empty-reset">Reset Filters</button>
+            <button type="button" class="btn btn-primary" id="btn-empty-seed">Load Sample 2026 Data</button>
+          </div>
+        </div>
+        <div class="pagination-bar" id="pagination-bar" hidden></div>
+      </div>
+
+      <!-- Tab 2: Aggregated Results & Trends -->
+      <div class="tab-panel" id="panel-aggregates" hidden>
+        <div class="charts-stack">
+          <article class="chart-card">
+            <div class="chart-header">
+              <div>
+                <h2 class="chart-title">Active Inventory &amp; Market Flow</h2>
+                <p class="chart-desc">Active overlapping rentals vs. newly listed and closed homes</p>
+              </div>
+              <div class="chart-legend">
+                <span><i class="swatch swatch-blue"></i>Active</span>
+                <span><i class="swatch swatch-green"></i>New</span>
+                <span><i class="swatch swatch-slate"></i>Closed</span>
+              </div>
+            </div>
+            <div class="svg-chart-host" id="chart-inventory"></div>
+          </article>
+
+          <article class="chart-card">
+            <div class="chart-header">
+              <div>
+                <h2 class="chart-title">Rent Trend &amp; Zillow ZORI SFR Benchmark</h2>
+                <p class="chart-desc">Observed median &amp; mean asking rent overlaid with Zillow ZORI SFR index (when loaded)</p>
+              </div>
+              <div class="chart-legend">
+                <span><i class="swatch swatch-blue"></i>Median</span>
+                <span><i class="swatch swatch-slate-dash"></i>Mean</span>
+                <span><i class="swatch swatch-green"></i>ZORI SFR</span>
+              </div>
+            </div>
+            <div class="svg-chart-host" id="chart-rent-trend"></div>
+          </article>
+
+          <article class="chart-card">
+            <div class="chart-header">
+              <div>
+                <h2 class="chart-title">Monthly Rent Distribution</h2>
+                <p class="chart-desc">Number of unique homes in each asking rent bracket</p>
+              </div>
+            </div>
+            <div class="svg-chart-host" id="chart-histogram"></div>
+          </article>
+
+          <article class="chart-card">
+            <div class="chart-header">
+              <div>
+                <h2 class="chart-title">Breakdown Table</h2>
+                <p class="chart-desc">Click any row to filter listings to that segment</p>
+              </div>
+              <div class="group-by-wrap">
+                <label class="sort-label" for="groupby-select">Group by</label>
+                <select id="groupby-select">
+                  <option value="city">City</option>
+                  <option value="zip_code">ZIP Code</option>
+                  <option value="subregion">Subregion</option>
+                  <option value="property_type">Home Type</option>
+                  <option value="bedrooms">Bedrooms</option>
+                  <option value="sqft_bucket">House Sq Ft Tier</option>
+                  <option value="lot_bucket">Lot Size Tier</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="breakdown-table">
+                <thead>
+                  <tr>
+                    <th>Segment</th>
+                    <th class="num">Total</th>
+                    <th class="num">Active</th>
+                    <th class="num">Closed</th>
+                    <th class="num">Median Rent</th>
+                    <th class="num">$/sqft</th>
+                    <th class="num">Med Lot</th>
+                    <th class="num">DOM</th>
+                    <th class="num">Drop %</th>
+                  </tr>
+                </thead>
+                <tbody id="breakdown-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Property History Modal -->
+  <div class="modal-backdrop" id="property-modal" hidden>
+    <div class="modal-panel modal-lg" role="dialog" aria-modal="true" aria-labelledby="prop-modal-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="prop-modal-title" class="modal-title">Property History</h2>
+          <p id="prop-modal-subtitle" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="icon-close" id="btn-close-prop-modal" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body" id="prop-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Data, Import & Quota Modal -->
+  <div class="modal-backdrop" id="data-modal" hidden>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="data-modal-title">
+      <div class="modal-header">
+        <div>
+          <h2 id="data-modal-title" class="modal-title">Data Sources, Imports &amp; Quota</h2>
+          <p class="modal-subtitle">Manage free HouseData monthly budget (no credit card), CSV/JSON uploads, Zillow ZORI benchmarks, and demo data</p>
+        </div>
+        <button type="button" class="icon-close" id="btn-close-data-modal" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="quota-box">
+          <div class="quota-box-head">
+            <strong>HouseData Free Tier Monthly Budget (No Card)</strong>
+            <span id="quota-label">0 / 950 calls</span>
+          </div>
+          <div class="quota-bar-track"><div class="quota-bar-fill" id="quota-bar-fill" style="width: 0%"></div></div>
+          <p class="quota-hint">Use <code>rental-tracker pull --source housedata --fallback homeharvest --preset peninsula-south-bay</code> in CLI or weekly job. Hard pause at limit prevents surprise charges; HomeHarvest runs automatically if primary fails.<span id="rentcast-quota-note"></span></p>
+        </div>
+
+        <div class="upload-grid">
+          <form id="form-upload-listings" class="upload-card">
+            <h3>Import Listings CSV / JSON</h3>
+            <p class="upload-hint">Deduplicates into SQLite with full event tracking.</p>
+            <input type="file" name="file" accept=".csv,.json" required />
+            <div class="two-col-inputs mt-sm">
+              <label class="field-label">Source Tag
+                <input type="text" name="source" value="csv_import" />
+              </label>
+              <label class="field-label">Observed Date
+                <input type="date" name="observed_date" />
+              </label>
+            </div>
+            <label class="field-label mt-sm">Property Type Filter (optional)
+              <input type="text" name="property_type_filter" placeholder="Single Family|Townhouse" />
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm mt-sm">Upload Listings</button>
+            <div class="form-feedback" id="listings-upload-feedback"></div>
+          </form>
+
+          <form id="form-upload-zori" class="upload-card">
+            <h3>Import Zillow ZORI CSV</h3>
+            <p class="upload-hint">Official free monthly macro rent index from Zillow Research.</p>
+            <input type="file" name="file" accept=".csv" required />
+            <div class="two-col-inputs mt-sm">
+              <label class="field-label">Metric
+                <select name="metric">
+                  <option value="zori_sfr">zori_sfr (SFH)</option>
+                  <option value="zori_all">zori_all (All Homes)</option>
+                  <option value="zori_mfr">zori_mfr (Multi-Family)</option>
+                </select>
+              </label>
+              <label class="field-label">State Filter
+                <input type="text" name="state" value="CA" maxlength="2" />
+              </label>
+            </div>
+            <label class="check-item mt-sm">
+              <input type="checkbox" name="bay_area_only" value="true" checked /> Bay Area regions only
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm mt-sm">Upload ZORI CSV</button>
+            <div class="form-feedback" id="zori-upload-feedback"></div>
+          </form>
+        </div>
+
+        <div class="demo-controls-bar">
+          <div>
+            <strong>Sample 2026 Peninsula &amp; South Bay Dataset</strong>
+            <div class="upload-hint" id="demo-status-label">160 SFH &amp; Townhouse rentals across 52 weekly runs (tagged <code>demo_seed</code>).</div>
+          </div>
+          <div class="demo-btns">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-seed-demo">Seed Demo Data</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="btn-clear-demo">Clear Demo</button>
+          </div>
+        </div>
+
+        <h3 class="section-subhead">Recent Ingestion Runs</h3>
+        <div class="table-scroll">
+          <table class="data-table data-table-compact">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Date</th>
+                <th>Source</th>
+                <th>Status</th>
+                <th class="num">API</th>
+                <th class="num">Fetched</th>
+                <th class="num">New</th>
+                <th class="num">Closed</th>
+                <th>Scope</th>
+              </tr>
+            </thead>
+            <tbody id="runs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared floating tooltip for SVG charts -->
+  <div class="svg-tooltip" id="svg-tooltip" hidden></div>
+
+  <script src="/static/map.js"></script>
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

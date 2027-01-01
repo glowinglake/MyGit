@@ -1,0 +1,45 @@
+# Automated weekly scheduling for BayRent Archive (rental-tracker)
+# Default source is HouseData (1,000 free calls/month, NOT tied to a credit card, hard pause at limit)
+# with automatic HomeHarvest fallback (--fallback homeharvest) if the primary source fails.
+# The 4-circle Peninsula + South Bay SFH/Townhouse preset uses ~4–8 HouseData calls per snapshot
+# (~16–32 calls/month on a weekly schedule).
+
+# --- macOS (RECOMMENDED: launchd LaunchAgent — survives restarts, sleep, & powered-off Sundays) ---
+# Installs ~/Library/LaunchAgents/com.bayrent.rental-tracker.weekly.plist:
+#   - Auto-reloads on every login after a restart.
+#   - StartCalendarInterval runs Sundays at 12:00 PM local time (catches up missed sleep runs).
+#   - RunAtLoad=true runs scripts/run_weekly_pull.sh on reboot/login; its 6-day SQLite staleness
+#     guard catches up missed powered-off Sundays without wasting quota on mid-week reboots.
+#
+#   cd /path/to/MyGit/rental_tracker
+#   ./scripts/install_mac_weekly.sh --api-key "hd_live_your_key_here" --run-now
+#
+# Uninstall:
+#   ./scripts/install_mac_weekly.sh --uninstall
+
+# --- macOS / Linux CRON (persists across restarts, but skips windows when asleep or powered off) ---
+# Every Sunday at 12:00 PM local time (uses config.toml / .env + 6-day lock/network wrapper):
+# 0 12 * * 0 /path/to/MyGit/rental_tracker/scripts/run_weekly_pull.sh
+#
+# Or direct CLI command (without wrapper):
+# 0 12 * * 0 cd /path/to/MyGit/rental_tracker && PYTHONPATH=src python3 -m rental_tracker --db ./data/rental_tracker.db pull --source housedata --fallback homeharvest --preset peninsula-south-bay --max-requests 12 >> ./logs/weekly_pull.log 2>&1
+
+# --- Linux SYSTEMD USER SERVICE (~/.config/systemd/user/rental-tracker-pull.service) ---
+# [Unit]
+# Description=Pull Peninsula & South Bay SFH/Townhouse rental listings into SQLite
+#
+# [Service]
+# Type=oneshot
+# EnvironmentFile=%h/.config/rental-tracker/env
+# ExecStart=/usr/bin/env PYTHONPATH=/path/to/rental_tracker/src python3 -m rental_tracker --db %h/data/rental_tracker.db pull --source housedata --fallback homeharvest --preset peninsula-south-bay --max-requests 12
+
+# --- Linux SYSTEMD USER TIMER (~/.config/systemd/user/rental-tracker-pull.timer) ---
+# [Unit]
+# Description=Weekly BayRent Archive ingestion
+#
+# [Timer]
+# OnCalendar=Sun *-*-* 12:00:00
+# Persistent=true
+#
+# [Install]
+# WantedBy=timers.target

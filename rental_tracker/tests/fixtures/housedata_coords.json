@@ -1,0 +1,69 @@
+{
+  "results": [
+    {
+      "resultType": "property",
+      "property": {
+        "zpid": "19560011",
+        "address": {
+          "streetAddress": "742 Waverley Street",
+          "city": "Palo Alto",
+          "state": "CA",
+          "zipcode": "94301"
+        },
+        "latitude": 37.4465,
+        "longitude": -122.1562,
+        "homeType": "SingleFamily",
+        "bedrooms": 4,
+        "bathrooms": 3,
+        "livingArea": 2380,
+        "lotAreaValue": 0.17,
+        "lotAreaUnits": "acres",
+        "price": {"value": 8900},
+        "daysOnZillow": 12,
+        "detailUrl": "/homedetails/742-Waverley-St-Palo-Alto-CA-94301/19560011_zpid/",
+        "status": "FOR_RENT"
+      }
+    },
+    {
+      "zpid": "19560022",
+      "streetAddress": "315 Castro St Unit 4",
+      "city": "Mountain View",
+      "state": "CA",
+      "zipcode": "94041",
+      "location": {"lat": 37.3921, "lng": -122.0795},
+      "homeType": "Townhome",
+      "beds": 3,
+      "baths": 2.5,
+      "area": 1720,
+      "price": 5100,
+      "onMarketDate": 1780272000000,
+      "url": "https://www.zillow.com/homedetails/315-Castro-St-4/19560022_zpid/",
+      "listingStatus": "FOR_RENT"
+    },
+    {
+      "resultType": "propertyGroup",
+      "property": {
+        "title": "Parkside Apartments",
+        "minPrice": 2800,
+        "maxPrice": 4100,
+        "matchingHomeCount": 8
+      }
+    },
+    {
+      "zpid": "19560033",
+      "streetAddress": "99 El Camino Real Apt 205",
+      "city": "San Mateo",
+      "state": "CA",
+      "zipcode": "94401",
+      "latitude": 37.5625,
+      "longitude": -122.3221,
+      "homeType": "Apartment",
+      "bedrooms": 2,
+      "bathrooms": 2,
+      "livingArea": 1050,
+      "price": 3400,
+      "status": "FOR_RENT"
+    }
+  ],
+  "hasMore": false
+}

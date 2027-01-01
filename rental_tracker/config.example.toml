@@ -1,0 +1,28 @@
+# Copy to config.toml (ignored by git) and customize as needed.
+# Do NOT commit live API keys to a public repository.
+# Secrets can also be exported as environment variables (e.g. HOUSEDATA_API_KEY).
+
+db_path = "./data/rental_tracker.db"
+default_source = "housedata"
+# Automatic fallback if primary pull fails, is partial, or lacks an API key.
+# Uses HomeHarvest (Realtor.com HTTP/2, free, no API key/card). Set to "none" to disable.
+fallback_source = "homeharvest"
+default_preset = "peninsula-south-bay"
+default_property_type = "Single Family|Townhouse"
+
+# Primary free option: HouseData (https://housedata.dev)
+# Free tier: 1,000 lookups/month, completely FREE and NOT tied to a credit card
+# (hard pause at limit, zero overages). Keep housedata_monthly_cap <= 950 for a safety buffer.
+housedata_monthly_cap = 950
+# housedata_api_key = "hd_live_your_key_here_or_export_HOUSEDATA_API_KEY"
+
+# Optional alternative: RentCast (50 calls/month, soft limit requiring a card).
+# Keep rentcast_monthly_cap <= 45 to guarantee zero unexpected overage charges.
+rentcast_monthly_cap = 45
+# rentcast_api_key = "put-key-here-or-set-RENTCAST_API_KEY-env-var"
+
+# Number of consecutive successful runs for the same scope before an unseen active listing is marked closed.
+off_market_grace_runs = 2
+
+# Gap in days after closure before a property reappearing starts a new listing episode.
+relist_gap_days = 30
