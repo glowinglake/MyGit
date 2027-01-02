@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Buy vs. Rent Calculator</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="header-left">
+        <button
+          type="button"
+          id="btn-toggle-sidebar"
+          class="btn btn-icon"
+          aria-expanded="true"
+          aria-controls="inputs-sidebar"
+          title="Toggle inputs sidebar"
+        >
+          <span aria-hidden="true">☰</span>
+          <span class="btn-text-sm">Inputs</span>
+        </button>
+        <div class="header-title-group">
+          <h1 class="app-title">Buy vs. Rent Calculator</h1>
+          <p class="app-subtitle">Interactive model from <code>Copy of Buy_Rent calculator.xlsx</code></p>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div class="mode-switch" role="group" aria-label="Calculation mode">
+          <button
+            type="button"
+            id="btn-mode-fixed"
+            class="mode-btn is-active"
+            aria-pressed="true"
+            title="Fixes 3 spreadsheet bugs: wires State itemizations (B22), stops mortgage after term (B6), and subtracts security deposit in Never-sell model."
+          >
+            Fixed Model
+          </button>
+          <button
+            type="button"
+            id="btn-mode-strict"
+            class="mode-btn"
+            aria-pressed="false"
+            title="Matches every Excel cached formula verbatim (including the 3 documented workbook quirks)."
+          >
+            Strict Excel Parity
+          </button>
+        </div>
+        <button type="button" id="btn-reset" class="btn btn-secondary">Reset Defaults</button>
+      </div>
+    </header>
+
+    <div id="strict-banner" class="strict-banner" hidden>
+      <strong>Strict Excel Parity Mode is ON:</strong> Reproducing workbook formulas verbatim —
+      State itemizations (<code>B22</code>) ignored (<code>Own!B32=B30</code>), mortgage continues past
+      <code>B6</code> if &ne; 30 yrs, and Never-sell adds the security deposit (<code>+B91</code>).
+    </div>
+
+    <div class="app-shell" id="app-shell">
+      <aside id="inputs-sidebar" class="sidebar" aria-label="Calculator inputs">
+        <div class="target-rent-card">
+          <div class="target-rent-header">
+            <label for="input-target-rent" class="target-rent-label">Your Target Monthly Rent</label>
+            <button type="button" id="btn-clear-target" class="link-btn" hidden>Clear</button>
+          </div>
+          <div class="input-wrap">
+            <span class="input-affix prefix">$</span>
+            <input
+              id="input-target-rent"
+              type="number"
+              min="0"
+              step="250"
+              placeholder="Optional (e.g. 15000)"
+              inputmode="decimal"
+            />
+            <span class="input-affix suffix">/mo</span>
+          </div>
+          <div id="target-rent-meta" class="target-rent-meta">
+            Enter a monthly rent to see a personalized Buy vs. Rent verdict and highlight charts &amp; tables.
+          </div>
+        </div>
+
+        <div class="sidebar-toolbar">
+          <span class="sidebar-toolbar-title">Workbook Inputs</span>
+          <div class="sidebar-toolbar-actions">
+            <button type="button" id="btn-expand-all" class="link-btn">Expand all</button>
+            <span class="sep">&middot;</span>
+            <button type="button" id="btn-collapse-all" class="link-btn">Collapse all</button>
+          </div>
+        </div>
+
+        <div id="sidebar-sections" class="sidebar-sections"></div>
+      </aside>
+
+      <main class="main-content">
+        <nav class="tabs" role="tablist" aria-label="Workbook views">
+          <button
+            type="button"
+            role="tab"
+            id="tab-overview"
+            aria-selected="true"
+            aria-controls="panel-overview"
+            data-tab="overview"
+            class="tab-btn is-active"
+          >
+            Overview &amp; Charts
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-comparison"
+            aria-selected="false"
+            aria-controls="panel-comparison"
+            data-tab="comparison"
+            tabindex="-1"
+            class="tab-btn"
+          >
+            Comparison (output)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-own"
+            aria-selected="false"
+            aria-controls="panel-own"
+            data-tab="own"
+            tabindex="-1"
+            class="tab-btn"
+          >
+            Own yearly Calc
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-rent"
+            aria-selected="false"
+            aria-controls="panel-rent"
+            data-tab="rent"
+            tabindex="-1"
+            class="tab-btn"
+          >
+            Rent yearly calc
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="tab-notes"
+            aria-selected="false"
+            aria-controls="panel-notes"
+            data-tab="notes"
+            tabindex="-1"
+            class="tab-btn"
+          >
+            Inputs &amp; Notes
+          </button>
+        </nav>
+
+        <section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" class="tab-panel"></section>
+        <section id="panel-comparison" role="tabpanel" aria-labelledby="tab-comparison" class="tab-panel" hidden></section>
+        <section id="panel-own" role="tabpanel" aria-labelledby="tab-own" class="tab-panel" hidden></section>
+        <section id="panel-rent" role="tabpanel" aria-labelledby="tab-rent" class="tab-panel" hidden></section>
+        <section id="panel-notes" role="tabpanel" aria-labelledby="tab-notes" class="tab-panel" hidden></section>
+      </main>
+    </div>
+
+    <script defer src="./src/model.js"></script>
+    <script defer src="./src/format.js"></script>
+    <script defer src="./src/charts.js"></script>
+    <script defer src="./src/app.js"></script>
+  </body>
+</html>
